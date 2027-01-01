@@ -8,6 +8,7 @@
     "dev:worker": "bash ../scripts/start-dominion-worker.sh",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "test:rodeo": "node --test tests/elephant-rodeo.test.mjs",
     "test:dominion": "node --test tests/dominion-engine.test.mjs",
     "preview": "vite preview"
   },

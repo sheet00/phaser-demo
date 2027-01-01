@@ -1,0 +1,230 @@
+import type Phaser from 'phaser';
+import { RAMP_HEIGHT } from './raceModel';
+import { lanePoint } from './projection';
+import type { RoadSlice } from './projection';
+import { quad } from './scenery';
+import type { RaceRenderState, TrackFeature, TrackSegment } from './types';
+
+type Graphics = Phaser.GameObjects.Graphics;
+
+function strip(g: Graphics, n: RoadSlice, f: RoadSlice, x0: number, x1: number, side: number): void {
+  const nc = n.cx + n.half * n.split * side;
+  const fc = f.cx + f.half * f.split * side;
+  quad(g, fc + x0 * f.half, f.y, fc + x1 * f.half, f.y, nc + x1 * n.half, n.y + 0.96, nc + x0 * n.half, n.y + 0.96);
+}
+
+function drawFeature(g: Graphics, n: RoadSlice, f: RoadSlice, feature: TrackFeature,
+  clock: number, snow: boolean): void {
+  const { x, half, start, kind, length } = feature;
+  const i = n.idx - start;
+  const nx = lanePoint(n, x);
+  const fx = lanePoint(f, x);
+  if (kind === 'water' || kind === 'mud') {
+    const water = kind === 'water';
+    const u = i / length;
+    const v = (i + 1) / length;
+    const nw = half * n.half * (0.48 + 0.52 * Math.sin(Math.PI * u));
+    const fw = half * f.half * (0.48 + 0.52 * Math.sin(Math.PI * v));
+    g.fillStyle(water ? 0x39c8e0 : snow ? 0x6986ab : 0x874b30, 0.96);
+    quad(g, fx - fw, f.y, fx + fw, f.y, nx + nw, n.y + 1, nx - nw, n.y + 1);
+    g.fillStyle(water ? 0x1d9cc2 : snow ? 0x536a94 : 0x64382c);
+    quad(g, fx - fw * 0.78, f.y, fx + fw * 0.78, f.y, nx + nw * 0.78, n.y + 1, nx - nw * 0.78, n.y + 1);
+    const wave = Math.sin(i * 4.12 + (water ? clock * 2.5 : 0)) * nw * 0.54;
+    g.lineStyle(Math.max(1, n.scale * 2.7), water ? 0xe1ffff : snow ? 0xc5e9ff : 0xdfa664, 0.84);
+    g.lineBetween(nx + wave - nw * 0.25, n.y, nx + wave + nw * 0.25, n.y);
+    return;
+  }
+  const ramp = kind === 'ramp';
+  if (ramp && i === length - 1) return;
+  const y0 = n.y - (ramp ? RAMP_HEIGHT * n.scale * i / (length - 1) : 0);
+  const y1 = f.y - (ramp ? RAMP_HEIGHT * f.scale * (i + 1) / (length - 1) : 0);
+  const nw = half * n.half;
+  const fw = half * f.half;
+  if (ramp) {
+    for (const sign of [-1, 1]) {
+      const a = nx + nw * sign;
+      const b = fx + fw * sign;
+      g.fillStyle(0x72412f);
+      quad(g, b, f.y, b, y1, a, y0, a, n.y + 1);
+    }
+  }
+  g.fillStyle(ramp ? 0x156978 : 0xea5530);
+  quad(g, fx - fw, y1, fx + fw, y1, nx + nw, y0 + 1, nx - nw, y0 + 1);
+  const glow = Math.floor(clock * 8 - i) % 3 === 0;
+  g.fillStyle(ramp ? (glow ? 0x58f6ed : 0x16becc) : (glow ? 0xffdf41 : 0xff922a));
+  quad(g, fx - fw * 0.92, y1, fx + fw * 0.92, y1, nx + nw * 0.92, y0 + 1, nx - nw * 0.92, y0 + 1);
+  if (ramp && i % 2 === 0) return;
+  g.fillStyle(0xffffe1);
+  for (const sign of [-1, 1]) {
+    quad(g, fx, y1, nx + nw * 0.79 * sign, y0, nx + nw * 0.45 * sign, y0, fx, y1 + (y0 - y1) * 0.48);
+  }
+}
+
+function drawGate(g: Graphics, n: RoadSlice, side: -1 | 1, closed: boolean): void {
+  const cx = lanePoint(n, side * 0.55);
+  const hw = n.half * 0.436;
+  const h = n.scale * 86;
+  const y = n.y - h;
+  g.fillStyle(0x133944, 0.34).fillEllipse(cx, n.y + 1, hw * 2.12, h * 0.35);
+  for (const sign of [-1, 1]) {
+    const sx = cx + sign * hw;
+    g.fillStyle(0x142f40).fillRect(sx - h * 0.062, y - h * 0.62, h * 0.124, h * 1.68);
+    g.fillStyle(closed ? 0xff553c : 0x51ffd4).fillTriangle(sx, y - h, sx - h * 0.22, y - h * 0.45, sx + h * 0.22, y - h * 0.45);
+  }
+  if (!closed) return;
+  for (let i = 0; i < 2; i++) {
+    g.fillStyle(0x693922).fillRect(cx - hw, y + h * i * 0.5, hw * 2, h * 0.47);
+    g.fillStyle(0xb86737).fillRect(cx - hw, y + h * i * 0.5, hw * 2, h * 0.36);
+    g.fillStyle(0xf5b35a).fillRect(cx - hw, y + h * i * 0.5, hw * 2, h * 0.057);
+  }
+  for (let i = -2; i <= 2; i++) {
+    const x = cx + i * hw * 0.38;
+    g.fillStyle(0xffea91);
+    quad(g, x - hw * 0.12, n.y - h * 0.08, x + hw * 0.02, y + h * 0.08,
+      x + hw * 0.14, y + h * 0.08, x, n.y - h * 0.08);
+  }
+}
+
+function drawPortal(g: Graphics, width: number, n: RoadSlice, inside: boolean, snow: boolean): void {
+  const top = n.y - n.scale * 476;
+  const hw = n.half * 1.12;
+  const left = n.cx - hw;
+  const right = n.cx + hw;
+  if (inside) {
+    g.fillStyle(0x192c3c);
+    if (top > -120) g.fillRect(-120, -120, width + 240, top + 120);
+    if (left > -120) g.fillRect(-120, top - 1, left + 121, n.y - top + 4);
+    if (right < width + 120) g.fillRect(right - 1, top - 1, width + 121 - right, n.y - top + 4);
+    return;
+  }
+  const band = n.scale * 81;
+  const wall = snow ? 0x6286a0 : 0x8a4a42;
+  g.fillStyle(wall);
+  for (const side of [-1, 1]) {
+    const x = side > 0 ? right : left;
+    quad(g, x, n.y, x, top, x + side * band, top - band, x + side * band * 2.1, n.y);
+  }
+  g.fillRect(left - band, top - band, hw * 2 + band * 2, band);
+  g.fillStyle(snow ? 0xe5f5fe : 0xdd8861).fillRect(left - band * 1.1, top - band, hw * 2 + band * 2.2, band * 0.22);
+  g.lineStyle(17 * n.scale, 0x192a3d).beginPath().moveTo(left, n.y).lineTo(left, top)
+    .lineTo(right, top).lineTo(right, n.y).strokePath();
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle(i % 2 === 0 ? 0xffbd47 : 0x183847);
+      g.fillRect(n.cx + side * (hw + band * 0.4) - band * 0.2, top + i * band, band * 0.4, band);
+    }
+    g.fillStyle(0x81fdd4);
+    const x = n.cx + side * hw * 0.52;
+    g.fillTriangle(x - band * 0.34, top - band * 0.67, x + band * 0.34, top - band * 0.67, x, top - band * 0.07);
+  }
+}
+
+function drawTunnel(g: Graphics, n: RoadSlice, f: RoadSlice): void {
+  const a = n.y - n.scale * 476;
+  const b = f.y - f.scale * 476;
+  g.fillStyle(n.idx % 4 === 0 ? 0x375666 : 0x1f344a);
+  quad(g, n.cx - n.half * 1.22, a, n.cx + n.half * 1.22, a,
+    f.cx + f.half * 1.22, b, f.cx - f.half * 1.22, b);
+  for (const side of [-1, 1]) {
+    const x = n.cx + n.half * side * 1.12;
+    const end = f.cx + f.half * side * 1.12;
+    g.fillStyle(n.idx % 4 === 0 ? 0x527283 : 0x385064);
+    quad(g, x, n.y, x, a, end, b, end, f.y);
+    g.fillStyle(0xffc44f);
+    quad(g, x, n.y - 84 * n.scale, x, n.y - 68 * n.scale, end, f.y - 68 * f.scale, end, f.y - 84 * f.scale);
+    if (n.idx % 4 !== 0) continue;
+    g.lineStyle(Math.max(1, 12 * n.scale), 0x132a44);
+    g.lineBetween(x, n.y, x, a).lineBetween(x, a, n.cx, a);
+    const lx = n.cx + n.half * 0.7 * side;
+    g.fillStyle(0xffeb95, 0.19).fillEllipse(lx, a, 150 * n.scale, 55 * n.scale);
+    g.fillStyle(0xfff9cd).fillRoundedRect(lx - 46 * n.scale, a, 92 * n.scale, 13 * n.scale, 4 * n.scale);
+  }
+}
+
+function drawRail(g: Graphics, n: RoadSlice, f: RoadSlice, x: number, side: number, bridge: boolean): void {
+  const nx = n.cx + n.half * (x + n.split * side);
+  const fx = f.cx + f.half * (x + f.split * side);
+  const h = bridge ? 64 : 34;
+  if (n.idx % 2 === 0) {
+    g.fillStyle(bridge ? 0x653931 : 0x233e48).fillRect(nx - 8 * n.scale, n.y - n.scale * (h + 18), 16 * n.scale, n.scale * (h + 20));
+  }
+  g.fillStyle(bridge ? 0x945139 : 0x135769);
+  quad(g, fx, f.y - f.scale * h, nx, n.y - n.scale * h, nx, n.y - n.scale * (h - 18), fx, f.y - f.scale * (h - 18));
+  g.lineStyle(Math.max(1, 4 * n.scale), bridge ? 0xffca68 : 0xb9ffed);
+  g.lineBetween(fx, f.y - f.scale * h, nx, n.y - n.scale * h);
+}
+
+export function drawRoad(g: Graphics, width: number, n: RoadSlice, f: RoadSlice, seg: TrackSegment, state: RaceRenderState, nearest: boolean): void {
+  const { biome } = state.circuit.preset;
+  const alt = Math.floor(n.idx / 3) % 2 === 0;
+  const bridge = seg.terrain === 'bridge';
+  const ice = seg.terrain === 'ice';
+  const tunnel = seg.terrain === 'tunnel';
+  const snow = biome.snowing;
+  const water = state.circuit.preset.id === 'sunset' ? 0xa9463d : snow ? 0x3c81a9 : 0x30aabe;
+  g.fillStyle(bridge ? water : alt ? biome.grassLight : biome.grassDark);
+  g.fillRect(-120, f.y - 0.3, width + 240, n.y - f.y + 1.5);
+  if (bridge) {
+    g.fillStyle(0xfffdde, 0.27);
+    const dx = width * (0.47 + Math.sin(n.idx * 34 + state.clock * 1.4) * 0.52);
+    g.fillEllipse(dx, n.y, n.half * 0.8, 4 * n.scale);
+  }
+  const road = bridge ? (alt ? 0xb97853 : 0xb16c4a)
+    : ice ? (alt ? 0x99d6ef : 0x8dcbe9) : alt ? biome.roadLight : biome.roadDark;
+  const fork = !!seg.fork || f.split > 0;
+  const parts = fork ? 2 : 1;
+  for (let i = 0; i < parts; i++) {
+    const side = fork ? i === 0 ? -1 : 1 : 0;
+    const left = side === 1 ? 0.026 : -1;
+    const right = side === -1 ? -0.026 : 1;
+    g.fillStyle(0x462d2d, 0.34);
+    strip(g, n, f, left - 0.089, right + 0.089, side);
+    g.fillStyle(alt ? biome.curbA : biome.curbB);
+    strip(g, n, f, left - 0.069, right + 0.069, side);
+    g.fillStyle(road);
+    strip(g, n, f, left, right, side);
+    g.fillStyle(0xffffff, 0.72);
+    strip(g, n, f, left + 0.028, left + 0.043, side);
+    strip(g, n, f, right - 0.043, right - 0.028, side);
+    if (side && side === seg.fork?.side) {
+      g.fillStyle(0x00a199, 0.37);
+      strip(g, n, f, left + 0.07, right - 0.07, side);
+    }
+  }
+  if (bridge) {
+    g.lineStyle(Math.max(1, 2.5 * n.scale), 0x71392d, 0.74);
+    g.lineBetween(n.cx - n.half, n.y, n.cx + n.half, n.y);
+  } else if (n.idx < 2) {
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle((i + n.idx) % 2 ? 0xfffff8 : 0x193545);
+      strip(g, n, f, i / 7 - 1, (i + 1) / 7 - 1, 0);
+    }
+  } else if (!fork && n.idx % 5 < 2) {
+    g.fillStyle(0xfff9e4, 0.72);
+    strip(g, n, f, -0.012, 0.012, 0);
+  }
+  if (n.scale > 0.2 && !fork && !bridge) {
+    const x = Math.sin(n.idx * 132.8) * 0.9;
+    g.fillStyle(ice ? 0xfaffff : snow ? 0x639ac5 : 0x674e2a, ice ? 0.54 : 0.16);
+    g.fillEllipse(n.cx + n.half * x, n.y, (ice ? 125 : 18) * n.scale, 4 * n.scale);
+  }
+  if (seg.feature) drawFeature(g, n, f, seg.feature, state.clock, snow);
+  if (tunnel) {
+    g.fillStyle(0x12253d, 0.38);
+    strip(g, n, f, -1.12, 1.12, 0);
+    drawTunnel(g, n, f);
+    const inside = nearest;
+    if (inside || state.circuit.segments[n.idx - 1]?.terrain !== 'tunnel') {
+      drawPortal(g, width, n, inside, snow);
+    }
+  }
+  if (bridge) {
+    for (const sign of [-1, 1]) drawRail(g, n, f, 1.079 * sign, sign, true);
+  }
+  if (seg.fork) {
+    if (n.split > 0.01) {
+      for (const sign of [-1, 1]) drawRail(g, n, f, 0.028 * sign, sign, false);
+    }
+    if (n.idx === seg.fork.start) drawGate(g, n, seg.fork.side, seg.fork.openUntil <= state.raceTime);
+  }
+}

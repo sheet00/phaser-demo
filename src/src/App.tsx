@@ -98,7 +98,7 @@ function TitleUpdater() {
         document.title = 'PHASER DEMO - DOMINION CARDS';
         break;
       case '/elephant-rodeo':
-        document.title = 'PHASER DEMO - ELEPHANT RODEO';
+        document.title = 'Elephant Grand Prix';
         break;
       default:
         document.title = 'PHASER DEMO';
@@ -124,7 +124,7 @@ function App() {
         <Route path="/aws-card-game" element={<GameLayout><AwsCardGame /></GameLayout>} />
         <Route path="/dominion" element={<DominionGame />} />
         <Route path="/dominion/cards" element={<DominionCardsPage />} />
-        <Route path="/elephant-rodeo" element={<GameLayout><ElephantRodeoGame /></GameLayout>} />
+        <Route path="/elephant-rodeo" element={<ElephantRodeoGame />} />
       </Routes>
     </Router>
   );

@@ -19,7 +19,7 @@ const GAMES: GameEntry[] = [
   { id: 'old-testament-rpg', title: 'Old Testament RPG', description: '天地創造、出エジプト… 聖なる物語の冒険へ', path: '/old-testament-rpg', accent: '#34A853', surface: '#E6F4EA', glyph: 'O' },
   { id: 'aws-card-game', title: 'AWS Builder Cards', description: 'AWSサービスを組み合わせて最強のアーキテクチャを構築せよ！', path: '/aws-card-game', accent: '#EA4335', surface: '#FCE8E6', glyph: 'A' },
   { id: 'dominion', title: 'Dominion', description: 'カードで王国を育てよう。CPUと対戦するデッキ構築ゲーム', path: '/dominion', accent: '#F29900', surface: '#FEF7E0', glyph: 'D' },
-  { id: 'elephant-rodeo', title: 'Elephant Grand Prix', description: '象を操作してドリフト＆ターボで競う3Dレースゲーム！', path: '/elephant-rodeo', accent: '#4285F4', surface: '#E8F0FE', glyph: 'E' },
+  { id: 'elephant-rodeo', title: 'Elephant Grand Prix', description: 'PCのキーボードで象を操作。ドリフト、突進、滑空で3つのコースを駆け抜けよう！', path: '/elephant-rodeo', accent: '#4285F4', surface: '#E8F0FE', glyph: 'E' },
 ];
 
 const LOGO_COLORS = ['#4285F4', '#EA4335', '#FBBC04', '#4285F4', '#34A853', '#EA4335'];

@@ -1,4 +1,4 @@
-export type RacePhase = 'title' | 'countdown' | 'racing' | 'finished';
+export type RacePhase = 'title' | 'countdown' | 'racing' | 'celebration' | 'finished';
 
 export type CourseId = 'savanna' | 'sunset' | 'blizzard';
 
@@ -20,7 +20,7 @@ export const ITEM_CATALOG: Record<ItemKind, ItemMeta> = {
     shortLabel: 'ターボ',
     color: '#fbbc04',
     hex: 0xfbbc04,
-    desc: '一気に超加速！',
+    desc: '一気に加速。ぬかるみや深雪も走り抜ける。',
   },
   banana: {
     id: 'banana',
@@ -28,7 +28,7 @@ export const ITEM_CATALOG: Record<ItemKind, ItemMeta> = {
     shortLabel: 'バナナ',
     color: '#eab308',
     hex: 0xeab308,
-    desc: '後ろに落としてスピン！',
+    desc: '後ろに罠を落とし、約1秒間は攻撃も防ぐ。',
   },
   roar: {
     id: 'roar',
@@ -36,7 +36,7 @@ export const ITEM_CATALOG: Record<ItemKind, ItemMeta> = {
     shortLabel: '衝撃波',
     color: '#ea4335',
     hex: 0xea4335,
-    desc: '周囲のライバルを弾き飛ばす！',
+    desc: '近くの相手を弾き、飛んできた実も壊す。',
   },
   coconut: {
     id: 'coconut',
@@ -44,7 +44,7 @@ export const ITEM_CATALOG: Record<ItemKind, ItemMeta> = {
     shortLabel: 'ヤシ弾',
     color: '#34a853',
     hex: 0x34a853,
-    desc: '前方のライバルを自動追尾！',
+    desc: '発射すると、前を走る相手を自動で追跡。',
   },
   rainbow: {
     id: 'rainbow',
@@ -52,7 +52,7 @@ export const ITEM_CATALOG: Record<ItemKind, ItemMeta> = {
     shortLabel: '無敵！',
     color: '#a855f7',
     hex: 0xa855f7,
-    desc: '無敵＆超高速でライバルを吹っ飛ばす！',
+    desc: '約4秒間、無敵で加速。柵も体当たりで壊せる。',
   },
 };
 
@@ -94,21 +94,21 @@ export const COURSE_PRESETS: CoursePreset[] = [
     id: 'savanna',
     name: 'サバンナ・サーキット',
     difficultyLabel: 'NORMAL',
-    subtitle: '青空と草原、ダッシュ板が多い爽快コース',
+    subtitle: '水辺で補給し、草原の大橋を駆け抜けよう。',
     accentColor: '#34a853',
     accentHex: 0x34a853,
     isMammoth: false,
     gripMultiplier: 1.0,
     rivalSpeedOffset: 0,
     biome: {
-      skyTop: 0x3b82f6,
-      skyBottom: 0xdbeafe,
-      hillFar: 0x86c5a3,
-      hillNear: 0x5cad7a,
-      grassLight: 0x8fd182,
-      grassDark: 0x7ac06e,
-      roadLight: 0xeadac0,
-      roadDark: 0xdec9a8,
+      skyTop: 0x309ed6,
+      skyBottom: 0xffedc4,
+      hillFar: 0x86b6a6,
+      hillNear: 0x528b69,
+      grassLight: 0xbcd260,
+      grassDark: 0xb5c859,
+      roadLight: 0xf3c888,
+      roadDark: 0xeec183,
       curbA: 0xea4335,
       curbB: 0xffffff,
       mapBg: 0xe8f5e9,
@@ -122,7 +122,7 @@ export const COURSE_PRESETS: CoursePreset[] = [
     id: 'sunset',
     name: 'サンセット・キャニオン',
     difficultyLabel: 'HARD',
-    subtitle: '燃える夕焼け、連続S字と泥沼のテクニカルコース',
+    subtitle: '連続カーブの先は、崖に沿った二つの分かれ道。',
     accentColor: '#ea4335',
     accentHex: 0xea4335,
     isMammoth: false,
@@ -133,10 +133,10 @@ export const COURSE_PRESETS: CoursePreset[] = [
       skyBottom: 0xff9f43,
       hillFar: 0x9e5258,
       hillNear: 0x733a44,
-      grassLight: 0xc9964c,
-      grassDark: 0xb3813d,
+      grassLight: 0xc47849,
+      grassDark: 0xbb6d43,
       roadLight: 0xd9a87c,
-      roadDark: 0xc49166,
+      roadDark: 0xd4a078,
       curbA: 0xfbbc04,
       curbB: 0xc5221f,
       mapBg: 0xfef3c7,
@@ -150,7 +150,7 @@ export const COURSE_PRESETS: CoursePreset[] = [
     id: 'blizzard',
     name: 'ブリザード・マンモス峰',
     difficultyLabel: 'EXTREME',
-    subtitle: '吹雪とオーロラ、マンモスで挑む超高速氷雪コース',
+    subtitle: '氷の峠を滑空し、マンモスの突進で道を開こう。',
     accentColor: '#4285f4',
     accentHex: 0x4285f4,
     isMammoth: true,
@@ -178,17 +178,6 @@ export const COURSE_PRESETS: CoursePreset[] = [
 
 export type RoadPropKind = 'acacia' | 'rock' | 'cactus' | 'pine';
 
-export interface BoostPad {
-  segIdx: number;
-  x: number; // -0.65..0.65
-}
-
-export interface MudPatch {
-  segIdx: number;
-  x: number; // -0.7..0.7
-  radiusX: number;
-}
-
 export interface ItemBoxSpot {
   id: number;
   segIdx: number;
@@ -200,10 +189,13 @@ export interface BananaHazard {
   id: number;
   z: number; // 0..length の周回座標
   x: number;
-  graceTimer: number; // 設置直後に自分が踏まない猶予
+  ownerId: string;
+  graceTimer: number;
+  life: number;
 }
 
 export interface CoconutProjectile {
+  targetId: string | null;
   id: number;
   ownerId: string;
   z: number;
@@ -245,9 +237,35 @@ export interface SnowParticle {
   size: number;
 }
 
+export type Direction = -1 | 0 | 1;
+export type Difficulty = 'easy' | 'normal' | 'expert';
+export const DIFFICULTIES: Difficulty[] = ['easy', 'normal', 'expert'];
+export const CPU_NAMES = { easy: 'ゆったり', normal: '標準', expert: '本気' };
+
+export interface Shortcut {
+  start: number;
+  end: number;
+  side: -1 | 1;
+  openUntil: number;
+}
+
+export interface TrackFeature {
+  kind: 'ramp' | 'water' | 'mud' | 'boost';
+  start: number;
+  x: number;
+  half: number;
+  length: number;
+}
+
 export interface TrackSegment {
   curve: number;
   hill: number;
+  terrain?: 'bridge' | 'tunnel' | 'ice';
+  feature?: TrackFeature;
+  boxes?: ItemBoxSpot[];
+  fork?: Shortcut;
+  split: number;
+  sign?: { kind: 'water' | 'ramp' | 'gate'; side: -1 | 1 };
   propLeft?: RoadPropKind;
   propRight?: RoadPropKind;
   chevronDir?: -1 | 1; // きついカーブ外側の反射シェブロン看板
@@ -264,10 +282,11 @@ export interface CircuitData {
   length: number;
   segments: TrackSegment[];
   minimap: MinimapPoint[];
-  boostPads: BoostPad[];
-  mudPatches: MudPatch[];
+  shortcuts: Shortcut[];
   itemBoxes: ItemBoxSpot[];
 }
+
+export type Attack = 'banana' | 'coconut' | 'roar' | 'charge' | 'stomp';
 
 export interface RacerState {
   id: string;
@@ -282,7 +301,44 @@ export interface RacerState {
   saddleColor: number;
   baseTopSpeed: number;
   targetX: number;
+  personality: 'attacker' | 'defender' | 'sprinter' | 'heavy' | 'trickster' | 'human';
   aiLaneTimer: number;
+  decisionDelay: number;
+  windup: number;
+  intent: 'water' | 'roar' | null;
+  hitBy: Attack | null;
+  weight: number;
+  lateralSpeed: number;
+  stride: number;
+  driftDir: Direction;
+  driftCharge: number;
+  driftHeld: boolean;
+  jump: 'hop' | 'ramp' | null;
+  altitude: number;
+  lift: number;
+  glideTime: number;
+  gliding: boolean;
+  stomping: boolean;
+  landing: number;
+  chargeTimer: number;
+  chargeCooldown: number;
+  water: number;
+  sprayTimer: number;
+  wetTimer: number;
+  shieldTimer: number;
+  rainbowTimer: number;
+  hitProtection: number;
+  bumpTimer: number;
+  branch: Direction;
+  item: ItemKind | null;
+  roulette: number;
+  itemAge: number;
+  lastBoxRow: number;
+  lastPad: number;
+  inMud: boolean;
+  inWater: boolean;
+  draftTime: number;
+  draftBoost: number;
   spinTimer: number;    // バナナ・ヤシの実・衝撃波でスピン中
   boostTimer: number;   // AI もダッシュ板で加速する
   finished: boolean;
@@ -294,33 +350,22 @@ export interface RaceRenderState {
   circuit: CircuitData;
   player: RacerState;
   rivals: RacerState[];
-  allRacers: RacerState[];
-  playerRank: number;
-  lap: number;
-  totalLaps: number;
   raceTime: number;
-  countdownValue: number;
-  hopHeight: number;
-  squashX: number;       // 任天堂流スクワッシュ＆ストレッチ
-  squashY: number;
-  driftDir: -1 | 0 | 1;
-  driftCharge: number;
-  upcomingCurve: number;
-  canDriftNow: boolean;
-  boostTimer: number;
-  rainbowTimer: number;
-  bumpTimer: number;
-  heldItem: ItemKind | null;
-  rouletteTimer: number;
-  rouletteDisplayItem: ItemKind | null;
-  itemPopScale: number;  // アイテム確定時のバウンス拡大
   bananas: BananaHazard[];
   coconuts: CoconutProjectile[];
   shockwaves: ShockwaveFx[];
   particles: ParticleFx[];
   snow: SnowParticle[];
   clock: number;
-  bestTime: number;
+  screenFlash: number;
+  flashColor: number;
+  camera: {
+    bank: number;
+    pullback: number;
+    lift: number;
+    sway: number;
+    shake: number;
+  };
 }
 
 export const TOTAL_LAPS = 3;
@@ -478,55 +523,97 @@ export function buildCircuit(preset: CoursePreset): CircuitData {
     // きついカーブの外側に反射シェブロン看板を一定間隔で配置
     const chevronDir: -1 | 1 | undefined =
       Math.abs(curve) >= 0.72 && i % 7 === 0 ? (curve > 0 ? 1 : -1) : undefined;
-    segments.push({ curve, hill, propLeft, propRight, chevronDir });
+    segments.push({ curve, hill, propLeft, propRight, chevronDir, split: 0 });
   }
 
-  // ダッシュパネル配置
-  const boostSegs =
-    preset.id === 'savanna'
-      ? [44, 155, 290, 415, 535]
-      : preset.id === 'sunset'
-        ? [52, 210, 370, 520]
-        : [38, 130, 245, 360, 465, 550];
-  const boostPads: BoostPad[] = boostSegs.map((segIdx, i) => ({
-    segIdx,
-    x: i % 3 === 0 ? 0 : i % 3 === 1 ? -0.42 : 0.42,
-  }));
-
-  // 泥沼（または凍結水たまり）配置
-  const mudSegs =
-    preset.id === 'savanna'
-      ? [118, 345, 485]
-      : preset.id === 'sunset'
-        ? [95, 175, 268, 340, 430, 505]
-        : [105, 295, 420, 515];
-  const mudPatches: MudPatch[] = mudSegs.map((segIdx, i) => ({
-    segIdx,
-    x: i % 2 === 0 ? 0.46 : -0.46,
-    radiusX: 0.34,
-  }));
-
-  // アイテムボックス列（1周あたり4箇所 × 3個並び = 12箱）
-  const boxRows = [75, 225, 385, 505];
   const itemBoxes: ItemBoxSpot[] = [];
-  let boxId = 1;
-  for (const segIdx of boxRows) {
-    for (const laneX of [-0.55, 0, 0.55]) {
-      itemBoxes.push({ id: boxId, segIdx, x: laneX, respawnTimer: 0 });
-      boxId += 1;
+  const shortcuts: Shortcut[] = [];
+  const course = COURSE_LAYOUTS[preset.id];
+  for (const [kind, start, x, half, length] of course.features) {
+    const feature: TrackFeature = { kind, start, x, half, length };
+    if (kind === 'water' || kind === 'ramp') {
+      segments[start - 8].sign = { kind, side: x < 0 ? -1 : 1 };
+    }
+    for (let i = start; i < start + length; i++) segments[i].feature = feature;
+  }
+  for (const [terrain, start, end] of course.terrain) {
+    for (let i = start; i <= end; i++) segments[i].terrain = terrain;
+  }
+  for (const [start, end, side] of course.forks) {
+    const fork: Shortcut = { start, end, side, openUntil: 0 };
+    shortcuts.push(fork);
+    segments[start - 14].sign = { kind: 'gate', side };
+    for (let i = start; i <= end; i++) {
+      segments[i].fork = fork;
+      const progress = (i - start) / (end - start);
+      segments[i].split = Math.sin(Math.PI * progress) ** 2;
     }
   }
-
-  return {
-    preset,
-    length: TRACK_LENGTH,
-    segments,
-    minimap,
-    boostPads,
-    mudPatches,
-    itemBoxes,
-  };
+  for (const row of course.boxes) {
+    const boxes = [-0.62, 0, 0.62].map((x, i) => ({
+      id: row * 3 + i, segIdx: row, x, respawnTimer: 0,
+    }));
+    segments[row].boxes = boxes;
+    itemBoxes.push(...boxes);
+  }
+  return { preset, length: TRACK_LENGTH, segments, minimap, shortcuts, itemBoxes };
 }
+
+interface CourseLayout {
+  features: [TrackFeature['kind'], number, number, number, number][];
+  terrain: [NonNullable<TrackSegment['terrain']>, number, number][];
+  forks: [number, number, -1 | 1][];
+  boxes: number[];
+}
+
+// 区間は路面・アイテム判定・CPUの先読み・描画で共通。各行は開始地点、横位置、半幅、長さ。
+const COURSE_LAYOUTS: Record<CourseId, CourseLayout> = {
+  savanna: {
+    features: [
+      ['boost', 40, 0, 0.33, 4], ['water', 81, -0.2, 0.72, 9],
+      ['mud', 119, 0.52, 0.31, 7], ['ramp', 161, 0, 0.85, 6],
+      ['water', 185, 0, 1, 8], ['boost', 216, 0.47, 0.3, 4],
+      ['mud', 267, -0.45, 0.3, 7], ['boost', 293, 0.14, 0.33, 4],
+      ['mud', 343, -0.54, 0.33, 7], ['water', 362, 0.15, 0.62, 8],
+      ['boost', 429, 0.5, 0.33, 4], ['ramp', 477, -0.3, 0.52, 6],
+      ['mud', 499, -0.45, 0.42, 7], ['boost', 539, 0.12, 0.33, 4],
+    ],
+    terrain: [['bridge', 171, 212], ['bridge', 466, 492]],
+    forks: [[403, 459, 1]],
+    boxes: [66, 204, 311, 382, 519],
+  },
+  sunset: {
+    features: [
+      ['boost', 35, -0.28, 0.3, 4], ['mud', 87, 0.49, 0.33, 9],
+      ['water', 117, -0.35, 0.6, 7], ['mud', 157, -0.46, 0.35, 9],
+      ['boost', 177, 0, 0.31, 4], ['boost', 221, 0.52, 0.3, 4],
+      ['mud', 266, 0.43, 0.32, 7], ['ramp', 303, -0.32, 0.58, 6],
+      ['mud', 322, -0.32, 0.51, 12], ['water', 349, 0.2, 0.58, 9],
+      ['boost', 390, -0.52, 0.28, 4], ['mud', 437, 0.42, 0.36, 9],
+      ['water', 463, -0.4, 0.52, 9], ['mud', 491, -0.39, 0.43, 10],
+      ['ramp', 525, 0.18, 0.6, 6], ['boost', 564, -0.32, 0.35, 4],
+    ],
+    terrain: [['tunnel', 51, 82], ['bridge', 285, 321], ['tunnel', 467, 514]],
+    forks: [[193, 244, 1], [365, 412, -1]],
+    boxes: [45, 133, 258, 421, 554],
+  },
+  blizzard: {
+    features: [
+      ['boost', 31, 0.18, 0.37, 4], ['ramp', 64, 0, 0.83, 6],
+      ['mud', 88, 0.16, 0.58, 12], ['water', 122, 0.38, 0.58, 7],
+      ['boost', 151, 0.46, 0.29, 4], ['mud', 198, -0.46, 0.37, 10],
+      ['boost', 253, 0.52, 0.31, 4], ['ramp', 282, -0.14, 0.62, 6],
+      ['mud', 305, -0.22, 0.5, 12], ['water', 353, 0.3, 0.61, 8],
+      ['boost', 382, -0.53, 0.34, 4], ['ramp', 405, 0, 0.92, 6],
+      ['mud', 427, -0.17, 0.68, 11], ['boost', 472, 0.43, 0.28, 4],
+      ['mud', 514, 0.47, 0.35, 9], ['boost', 543, -0.12, 0.31, 4],
+    ],
+    terrain: [['bridge', 58, 101], ['ice', 145, 184], ['tunnel', 193, 216],
+      ['ice', 291, 336], ['bridge', 398, 441], ['ice', 485, 539]],
+    forks: [[227, 273, 1], [354, 394, -1]],
+    boxes: [49, 143, 219, 341, 468, 532],
+  },
+};
 
 function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
   const t2 = t * t;
@@ -540,34 +627,19 @@ function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): 
   );
 }
 
-/**
- * 順位に応じたマリカー式アイテム抽選（下位ほど強いアイテムが出やすい）。
- */
-export function rollItemForRank(rank: number): ItemKind {
-  const r = Math.random();
-  if (rank === 1) {
-    // 1位は防御・トラップ系中心
-    if (r < 0.48) return 'banana';
-    if (r < 0.78) return 'roar';
-    return 'turbo';
-  }
-  if (rank <= 3) {
-    // 中位上位はバランス型
-    if (r < 0.28) return 'turbo';
-    if (r < 0.54) return 'coconut';
-    if (r < 0.76) return 'roar';
-    if (r < 0.90) return 'banana';
-    return 'rainbow';
-  }
-  // 下位（4〜6位）は逆転用の強力アイテムが出やすい！
-  if (r < 0.34) return 'rainbow';
-  if (r < 0.66) return 'turbo';
-  if (r < 0.90) return 'coconut';
-  return 'roar';
-}
-
 export function createInitialRacers(preset: CoursePreset): { player: RacerState; rivals: RacerState[] } {
+  const initial = {
+    lateralSpeed: 0, stride: 0, driftDir: 0 as Direction, driftCharge: 0, driftHeld: false,
+    jump: null, altitude: 0, lift: 0, gliding: false, glideTime: 0, stomping: false,
+    landing: 0, chargeTimer: 0, chargeCooldown: 0, sprayTimer: 0, water: 1,
+    wetTimer: 0, shieldTimer: 0, hitProtection: 0, bumpTimer: 0, rainbowTimer: 0,
+    item: null, roulette: 0, itemAge: 0, lastBoxRow: -1, lastPad: -1, branch: 0 as Direction,
+    inMud: false, inWater: false, draftTime: 0, draftBoost: 0, decisionDelay: 0, windup: 0, intent: null, hitBy: null,
+  };
   const player: RacerState = {
+    ...initial,
+    personality: 'human',
+    weight: preset.isMammoth ? 1.38 : 1,
     id: 'player',
     name: 'あなた',
     isPlayer: true,
@@ -575,9 +647,9 @@ export function createInitialRacers(preset: CoursePreset): { player: RacerState;
     x: 0.25,
     speed: 0,
     steer: 0,
-    bodyColor: preset.isMammoth ? 0x5d4037 : 0x6c737a,
-    darkColor: preset.isMammoth ? 0x3e2723 : 0x454a4f,
-    saddleColor: 0x4285f4,
+    bodyColor: preset.isMammoth ? 0x86604b : 0x7198b0,
+    darkColor: preset.isMammoth ? 0x432e30 : 0x294760,
+    saddleColor: 0x149e9b,
     baseTopSpeed: MAX_BASE_SPEED,
     targetX: 0,
     aiLaneTimer: 0,
@@ -596,7 +668,11 @@ export function createInitialRacers(preset: CoursePreset): { player: RacerState;
     { id: 'r5', name: 'ブルースター', body: 0x596a7e, dark: 0x3a4756, saddle: 0x00acc1, speed: 24.0 + sp, z: 4, x: -0.4 },
   ];
 
-  const rivals: RacerState[] = rivalDefs.map(def => ({
+  const personalities = ['attacker', 'defender', 'trickster', 'heavy', 'sprinter'] as const;
+  const rivals: RacerState[] = rivalDefs.map((def, i) => ({
+    ...initial,
+    personality: personalities[i],
+    weight: i === 3 ? 1.38 : 0.97 + i * 0.02,
     id: def.id,
     name: def.name,
     isPlayer: false,
@@ -609,7 +685,7 @@ export function createInitialRacers(preset: CoursePreset): { player: RacerState;
     saddleColor: def.saddle,
     baseTopSpeed: def.speed,
     targetX: def.x,
-    aiLaneTimer: 1 + Math.random() * 2,
+    aiLaneTimer: 0,
     spinTimer: 0,
     boostTimer: 0,
     finished: false,
@@ -620,6 +696,7 @@ export function createInitialRacers(preset: CoursePreset): { player: RacerState;
 }
 
 const BEST_TIME_PREFIX = 'elephant-gp-best-v2-';
+const BEST_RANK_PREFIX = 'elephant-gp-rank-v1-';
 
 export function loadBestRaceTime(courseId: CourseId): number {
   try {
@@ -633,15 +710,36 @@ export function loadBestRaceTime(courseId: CourseId): number {
 
 export function saveBestRaceTime(courseId: CourseId, seconds: number): void {
   try {
-    window.localStorage.setItem(`${BEST_TIME_PREFIX}${courseId}`, seconds.toFixed(2));
+    window.localStorage.setItem(`${BEST_TIME_PREFIX}${courseId}`, String(seconds));
   } catch {
     // ストレージ不可環境では保存をスキップ
   }
 }
 
-export function formatRaceTime(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  const hundredths = Math.floor((seconds - Math.floor(seconds)) * 100);
-  return `${mins}:${String(secs).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
+export function loadBestRaceRank(courseId: CourseId): number {
+  try {
+    const raw = window.localStorage.getItem(`${BEST_RANK_PREFIX}${courseId}`);
+    const parsed = raw ? Number(raw) : 0;
+    return Number.isInteger(parsed) && parsed >= 1 && parsed <= 6 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveBestRaceRank(courseId: CourseId, rank: number): void {
+  if (!Number.isInteger(rank) || rank < 1 || rank > 6) return;
+  try {
+    window.localStorage.setItem(`${BEST_RANK_PREFIX}${courseId}`, String(rank));
+  } catch {
+    // ストレージ不可環境では保存をスキップ
+  }
+}
+
+export function formatRaceTime(seconds: number, digits: 2 | 3 = 2): string {
+  const scale = 10 ** digits;
+  const total = Math.round(seconds * scale);
+  const mins = Math.floor(total / (60 * scale));
+  const secs = Math.floor(total / scale) % 60;
+  const fraction = String(total % scale).padStart(digits, '0');
+  return String(mins) + ':' + String(secs).padStart(2, '0') + '.' + fraction;
 }

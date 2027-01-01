@@ -1,17 +1,13 @@
 import { useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Phaser from 'phaser';
-import {
-  CRISP_RENDERING,
-  FONT_FAMILY,
-  afterFontsReady,
-} from './old-testament-rpg/typography';
-import { ElephantRodeoScene } from './elephant-rodeo/ElephantRodeoScene';
-
-const RODEO_GLYPHS =
-  '象を操作してライバル5頭と3周レース！カーブでドリフトミニターボ決めよう自己ベストタイム新記録開始もう一度オートアクセル左右ハンドル離すとブレーキ準備中チャージホップ高速音アイテム使用コース選んでグランプリ挑もう1位目指せ変更未走行サバンナサーキット青空草原ダッシュ板多い爽快サンセットキャニオン燃える夕焼け連続字泥沼テクニカルブリザードマンモス峰吹雪オーロラ超氷雪バナナトラップパオーン衝撃波追尾ヤシの実弾レインボー無敵設置頭ヒット発射スピン命中減速中レッドゴールドグリーン号ブルースターあなた★【】2346';
+import { CRISP_RENDERING, FONT_FAMILY, afterFontsReady } from './old-testament-rpg/typography';
+import { ElephantRodeoScene, EXIT_RODEO } from './elephant-rodeo/ElephantRodeoScene';
 
 export default function ElephantRodeoGame() {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const gameRef = useRef<Phaser.Game | null>(null);
+  const navigate = useNavigate();
 
   useEffect(() => {
     const container = containerRef.current;
@@ -21,21 +17,32 @@ export default function ElephantRodeoGame() {
       const game = new Phaser.Game({
         type: Phaser.AUTO,
         parent: container,
-        backgroundColor: '#dbeafe',
+        backgroundColor: '#102e42',
+        // キーは押下エッジを保持する RaceKeys、音は RaceSoundEngine が管理する。
+        input: { keyboard: false, touch: false, mouse: true },
+        audio: { noAudio: true },
         scale: {
           mode: Phaser.Scale.RESIZE,
           width: container.clientWidth || window.innerWidth,
           height: container.clientHeight || window.innerHeight,
+          fullscreenTarget: container,
         },
         ...CRISP_RENDERING,
         scene: [ElephantRodeoScene],
       });
-
-      return () => {
-        game.destroy(true);
+      gameRef.current = game;
+      const home = () => {
+        if (document.fullscreenElement === container) void document.exitFullscreen().catch(() => undefined);
+        navigate('/');
       };
-    }, RODEO_GLYPHS);
-  }, []);
+      game.events.on(EXIT_RODEO, home);
+      return () => {
+        game.events.off(EXIT_RODEO, home);
+        game.destroy(true);
+        if (gameRef.current === game) gameRef.current = null;
+      };
+    });
+  }, [navigate]);
 
   return (
     <div
@@ -45,6 +52,8 @@ export default function ElephantRodeoGame() {
         height: '100vh',
         overflow: 'hidden',
         fontFamily: FONT_FAMILY,
+        imageRendering: 'auto',
+        backgroundColor: '#102e42',
       }}
     />
   );

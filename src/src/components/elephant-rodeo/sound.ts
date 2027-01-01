@@ -1,12 +1,16 @@
+import type { CourseId } from './types';
+
 /**
  * Elephant Grand Prix 用の Web Audio API プロシージャル音響エンジン（外部素材不要）。
- * カウントダウン・ホップ・ドリフト段階音・ターボ・ルーレット・アイテムSE・動的レースBGMを合成する。
+ * カウントダウン・ホップ・ドリフト段階音・ターボ・ルーレット・アイテムSE・コース別動的BGMを合成する。
  */
 export class RaceSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private paused = false;
+  private deferred = new Set<number>();
   private beatAccum = 0;
   private beatStep = 0;
 
@@ -17,9 +21,32 @@ export class RaceSoundEngine {
   public toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.38, this.ctx.currentTime, 0.03);
+      this.masterGain.gain.setTargetAtTime(this.muted || this.paused ? 0 : 0.38, this.ctx.currentTime, 0.03);
     }
     return this.muted;
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.muted || paused ? 0 : 0.38, this.ctx.currentTime, 0.015);
+    }
+  }
+
+  private defer(callback: () => void, delay: number): void {
+    const timer = window.setTimeout(() => {
+      this.deferred.delete(timer);
+      if (!this.paused) callback();
+    }, delay);
+    this.deferred.add(timer);
+  }
+
+  public resetRace(): void {
+    for (const timer of this.deferred) window.clearTimeout(timer);
+    this.deferred.clear();
+    this.beatAccum = 0;
+    this.beatStep = 0;
+    this.setPaused(false);
   }
 
   public unlock(): void {
@@ -29,14 +56,18 @@ export class RaceSoundEngine {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
+      try {
+        this.ctx = new AudioCtx();
+      } catch {
+        return;
+      }
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.38;
+      this.masterGain.gain.value = this.muted || this.paused ? 0 : 0.38;
       this.masterGain.connect(this.ctx.destination);
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().catch(() => undefined);
     }
   }
 
@@ -51,12 +82,19 @@ export class RaceSoundEngine {
   }
 
   /**
-   * 走行中の動的レースBGM（スピード・ファイナルラップ・無敵スター状態に応じて変化）。
+   * 走行中の動的レースBGM（コース・スピード・ファイナルラップ・無敵スター状態に応じて変化）。
    */
-  public updateRaceBgm(dt: number, speedRatio: number, finalLap: boolean, rainbow: boolean): void {
+  public updateRaceBgm(
+    dt: number,
+    speedRatio: number,
+    finalLap: boolean,
+    rainbow: boolean,
+    courseId: CourseId = 'savanna',
+  ): void {
     if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
 
-    const bpm = (rainbow ? 172 : finalLap ? 148 : 126) + speedRatio * 14;
+    const baseBpm = courseId === 'blizzard' ? 136 : courseId === 'sunset' ? 132 : 126;
+    const bpm = (rainbow ? 172 : finalLap ? baseBpm + 20 : baseBpm) + speedRatio * 14;
     const stepDur = 60 / bpm / 2;
     this.beatAccum += dt;
     if (this.beatAccum < stepDur) return;
@@ -65,28 +103,54 @@ export class RaceSoundEngine {
     const step = this.beatStep % 16;
     this.beatStep += 1;
 
-    // ベース太鼓（象の疾走ビート）
+    if (rainbow) {
+      if (step % 4 === 0) this.playDrum(82, 36, 0.11, 0.25);
+      else if (step % 2 === 1) this.playShaker(0.04);
+      const starNotes = [523.25, 659.25, 783.99, 1046.5, 587.33, 739.99, 880, 1174.66];
+      this.playTone(starNotes[step % starNotes.length], 'triangle', 0.08, 0.15);
+      return;
+    }
+
+    if (courseId === 'sunset') {
+      if (step % 4 === 0) this.playDrum(78, 32, 0.12, 0.26);
+      else if (step % 4 === 2) this.playFilteredNoise(1800, 0.9, 0.08, 0.09);
+      const bass = [110.0, 110.0, 130.81, 146.83, 130.81, 110.0, 98.0, 110.0];
+      if (step % 2 === 0) this.playTone(bass[(step / 2) % bass.length], 'sawtooth', 0.1, 0.065);
+      const riff = [440, 0, 523.25, 587.33, 0, 523.25, 440, 392, 440, 0, 659.25, 587.33, 523.25, 0, 440, 0];
+      const lead = riff[step];
+      if (lead) this.playTone(finalLap ? lead * 1.122 : lead, 'triangle', 0.09, 0.08);
+      return;
+    }
+
+    if (courseId === 'blizzard') {
+      if (step % 4 === 0) this.playDrum(68, 30, 0.11, 0.24);
+      else if (step % 4 === 2) this.playShaker(0.05);
+      const bass = [123.47, 123.47, 146.83, 164.81, 110.0, 110.0, 146.83, 164.81];
+      if (step % 2 === 0) this.playTone(bass[(step / 2) % bass.length], 'triangle', 0.1, 0.09);
+      const arp = [493.88, 587.33, 739.99, 987.77, 739.99, 587.33, 659.25, 880];
+      if (step % 2 === 1) {
+        const note = arp[((step - 1) / 2) % arp.length];
+        this.playTone(finalLap ? note * 1.059 : note, 'sine', 0.11, 0.085);
+      }
+      return;
+    }
+
+    // サバンナ：象の疾走ビート＋ジャンベ＋陽気なマリンバ旋律
     if (step % 4 === 0) {
       this.playDrum(72, 34, 0.13, 0.28);
     } else if (step % 4 === 2) {
       this.playShaker(0.045);
     }
-
-    // ジャンベ風リズム
     if (step === 2 || step === 6 || step === 10 || step === 14) {
       this.playDrum(210, 120, 0.06, 0.12);
     }
-
-    // メロディ／ベースライン
-    if (rainbow) {
-      // マリカー無敵スター風の陽気なハイテンポアルペジオ！
-      const starNotes = [523.25, 659.25, 783.99, 1046.5, 587.33, 739.99, 880, 1174.66];
-      this.playTone(starNotes[step % starNotes.length], 'triangle', 0.08, 0.15);
-    } else {
-      const bass = [130.81, 130.81, 164.81, 196.0, 146.83, 146.83, 196.0, 220.0];
-      if (step % 2 === 0) {
-        this.playTone(bass[(step / 2) % bass.length], 'triangle', 0.11, 0.1);
-      }
+    const bass = [130.81, 130.81, 164.81, 196.0, 146.83, 146.83, 196.0, 220.0];
+    if (step % 2 === 0) {
+      this.playTone(bass[(step / 2) % bass.length], 'triangle', 0.11, 0.1);
+    }
+    const marimba = [523.25, 0, 659.25, 0, 783.99, 659.25, 587.33, 0, 523.25, 0, 587.33, 659.25, 783.99, 0, 659.25, 0];
+    if (marimba[step]) {
+      this.playTone(finalLap ? marimba[step] * 1.122 : marimba[step], 'sine', 0.08, 0.07);
     }
   }
 
@@ -153,13 +217,13 @@ export class RaceSoundEngine {
   public playItemLock(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
     this.playTone(783.99, 'triangle', 0.12, 0.24);
-    setTimeout(() => this.playTone(1046.5, 'triangle', 0.22, 0.28), 65);
+    this.defer(() => this.playTone(1046.5, 'triangle', 0.22, 0.28), 65);
   }
 
   public playBoxBreak(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
     this.playTone(987.77, 'sine', 0.08, 0.22);
-    setTimeout(() => this.playTone(1318.5, 'sine', 0.1, 0.22), 35);
+    this.defer(() => this.playTone(1318.5, 'sine', 0.1, 0.22), 35);
     this.playShaker(0.14);
   }
 
@@ -168,10 +232,75 @@ export class RaceSoundEngine {
     this.playDrum(92, 34, 0.12, 0.26);
   }
 
+  public playLaunch(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.22);
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.26);
+    this.playFilteredNoise(1400, 1.2, 0.18, 0.11);
+  }
+
+  public playGlide(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    this.playFilteredNoise(900, 1.8, 0.24, 0.14);
+    this.playTone(587.33, 'sine', 0.16, 0.1);
+  }
+
+  public playWaterSpray(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    this.playFilteredNoise(2100, 1.4, 0.26, 0.2);
+    this.playTone(340, 'sine', 0.1, 0.08);
+  }
+
+  public playWetHit(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    this.playFilteredNoise(1100, 1.1, 0.22, 0.22);
+    this.playDrum(160, 58, 0.14, 0.22);
+  }
+
+  public playBump(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    this.playDrum(118, 42, 0.11, 0.28);
+    this.playFilteredNoise(750, 0.8, 0.07, 0.11);
+  }
+
+  public playDraft(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    this.playFilteredNoise(1850, 2.2, 0.22, 0.16);
+    this.playTone(523.25, 'triangle', 0.11, 0.16);
+    this.defer(() => this.playTone(783.99, 'triangle', 0.16, 0.2), 55);
+  }
+
+  public playUiMove(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    this.playTone(540, 'triangle', 0.045, 0.11);
+  }
+
+  public playUiConfirm(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    this.playTone(659.25, 'triangle', 0.07, 0.15);
+    this.defer(() => this.playTone(880, 'triangle', 0.1, 0.15), 40);
+  }
+
+  public playUiCancel(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    this.playTone(440, 'triangle', 0.06, 0.12);
+    this.defer(() => this.playTone(330, 'triangle', 0.08, 0.12), 40);
+  }
+
   public playRankUp(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
     this.playTone(659.25, 'triangle', 0.08, 0.16);
-    setTimeout(() => this.playTone(880, 'triangle', 0.12, 0.18), 55);
+    this.defer(() => this.playTone(880, 'triangle', 0.12, 0.18), 55);
   }
 
   public playElephantRoar(): void {
@@ -222,7 +351,7 @@ export class RaceSoundEngine {
     if (this.muted || !this.ctx || !this.masterGain) return;
     const notes = isFinal ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25, 783.99];
     notes.forEach((f, idx) => {
-      setTimeout(() => this.playTone(f, 'triangle', 0.16, 0.22), idx * 75);
+      this.defer(() => this.playTone(f, 'triangle', 0.16, 0.22), idx * 75);
     });
   }
 
@@ -232,7 +361,7 @@ export class RaceSoundEngine {
       ? [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5]
       : [440, 493.88, 523.25, 659.25];
     notes.forEach((f, idx) => {
-      setTimeout(() => this.playTone(f, 'triangle', 0.24, 0.24), idx * 95);
+      this.defer(() => this.playTone(f, 'triangle', 0.24, 0.24), idx * 95);
     });
   }
 
@@ -253,21 +382,32 @@ export class RaceSoundEngine {
   }
 
   private playShaker(volume: number): void {
+    this.playFilteredNoise(5400, 0.7, 0.04, volume, 'highpass');
+  }
+
+  private playFilteredNoise(
+    frequency: number,
+    q: number,
+    duration: number,
+    volume: number,
+    type: BiquadFilterType = 'bandpass',
+  ): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = 5400;
+    filter.type = type;
+    filter.frequency.value = frequency;
+    filter.Q.value = q;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.masterGain);
     src.start(now);
-    src.stop(now + 0.045);
+    src.stop(now + duration + 0.01);
   }
 
   private playTone(freq: number, type: OscillatorType, duration: number, volume: number): void {
@@ -286,8 +426,10 @@ export class RaceSoundEngine {
   }
 
   public dispose(): void {
+    this.resetRace();
+    this.noiseBuffer = null;
     if (this.ctx) {
-      void this.ctx.close();
+      void this.ctx.close().catch(() => undefined);
       this.ctx = null;
       this.masterGain = null;
     }
