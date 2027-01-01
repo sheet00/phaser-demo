@@ -1,6 +1,6 @@
 services:
   app:
-    image: node:latest
+    image: node:slim
     working_dir: /app
     volumes:
       - ./src:/app

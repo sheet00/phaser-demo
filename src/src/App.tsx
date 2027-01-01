@@ -26,22 +26,31 @@ function GameLayout({ children }: { children: React.ReactNode }) {
         onClick={() => navigate('/')}
         style={{
           position: 'absolute',
-          top: '20px',
-          right: '20px',
-          padding: '10px 20px',
-          backgroundColor: 'rgba(0, 0, 0, 0.5)',
-          color: 'white',
-          border: '2px solid white',
-          borderRadius: '5px',
+          top: '16px',
+          right: '16px',
+          padding: '8px 18px',
+          backgroundColor: 'rgba(255, 255, 255, 0.94)',
+          color: '#202124',
+          border: '1px solid #dadce0',
+          borderRadius: '9999px',
+          boxShadow: '0 1px 3px rgba(60, 64, 67, 0.16), 0 4px 8px rgba(60, 64, 67, 0.08)',
           cursor: 'pointer',
           zIndex: 1000,
-          fontSize: '16px',
-          fontWeight: 'bold'
+          fontSize: '14px',
+          fontWeight: 500,
+          fontFamily: "'Noto Sans JP', system-ui, sans-serif",
+          transition: 'background-color 0.15s ease, box-shadow 0.15s ease',
         }}
-        onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.2)')}
-        onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'rgba(0, 0, 0, 0.5)')}
+        onMouseOver={(e) => {
+          e.currentTarget.style.backgroundColor = '#f1f3f4';
+          e.currentTarget.style.boxShadow = '0 2px 6px rgba(60, 64, 67, 0.2)';
+        }}
+        onMouseOut={(e) => {
+          e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.94)';
+          e.currentTarget.style.boxShadow = '0 1px 3px rgba(60, 64, 67, 0.16), 0 4px 8px rgba(60, 64, 67, 0.08)';
+        }}
       >
-        MENU
+        メニュー
       </button>
     </div>
   );
