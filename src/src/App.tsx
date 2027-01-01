@@ -10,6 +10,7 @@ import OldTestamentRpgGame from './components/old-testament-rpg/OldTestamentRpgG
 import AwsCardGame from './components/aws-card-game/AwsCardGame';
 import DominionGame from './components/dominion/DominionGame';
 import DominionCardsPage from './components/dominion/DominionCardsPage';
+import ElephantRodeoGame from './components/ElephantRodeoGame';
 import { CHAPTERS, getChapterPath } from './components/old-testament-rpg/chapters';
 import './App.css';
 
@@ -96,6 +97,9 @@ function TitleUpdater() {
       case '/dominion/cards':
         document.title = 'PHASER DEMO - DOMINION CARDS';
         break;
+      case '/elephant-rodeo':
+        document.title = 'PHASER DEMO - ELEPHANT RODEO';
+        break;
       default:
         document.title = 'PHASER DEMO';
     }
@@ -120,6 +124,7 @@ function App() {
         <Route path="/aws-card-game" element={<GameLayout><AwsCardGame /></GameLayout>} />
         <Route path="/dominion" element={<DominionGame />} />
         <Route path="/dominion/cards" element={<DominionCardsPage />} />
+        <Route path="/elephant-rodeo" element={<GameLayout><ElephantRodeoGame /></GameLayout>} />
       </Routes>
     </Router>
   );
