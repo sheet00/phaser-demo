@@ -1,7 +1,7 @@
 import { lateralForce } from './driving.ts';
 import { nextTarget } from './raceItems.ts';
 import {
-  clamp, distanceOnTrack, meanCurve, sameLane, segmentAt, STEP, underThreat, upcomingGate,
+  clamp, distanceOnTrack, hasPower, isGeyserActive, meanCurve, sameLane, segmentAt, STEP, underThreat, upcomingGate,
 } from './raceModel.ts';
 import type { DrivingInput, Race } from './raceModel.ts';
 import type { RacerState } from './types.ts';
@@ -38,6 +38,7 @@ function chooseLine(race: Race, r: RacerState): number {
         if (f.kind === 'mud') score -= 2.9 * weight * avoidance;
         if (f.kind === 'boost') score += weight * (fast ? 2.8 : 1.8);
         if (f.kind === 'water' && !r.water) score += weight * 1.24;
+        if (f.kind === 'geyser' && isGeyserActive(race.time, f.start)) score += weight * (r.water < 2 ? 2.1 : 1.4);
         if (f.kind === 'ramp') score += weight * (heavy ? 0.6 : 1.08);
       }
       if (seg.boxes && !r.item) {
@@ -51,6 +52,13 @@ function chooseLine(race: Race, r: RacerState): number {
     for (const trap of race.bananas) {
       const dz = distanceOnTrack(trap.z, r.z, circuit.length);
       if (dz > 0 && dz < range && Math.abs(x - trap.x) < 0.32) score -= 3 * avoidance;
+    }
+    for (const b of race.boulders) {
+      if (b.brokenUntil > race.time) continue;
+      const dz = distanceOnTrack(b.z, r.z, circuit.length);
+      if (dz > 0 && dz < range && Math.abs(x - b.x) < 0.44) {
+        score += hasPower(r) ? 1.6 : -3.6 * avoidance;
+      }
     }
     for (const other of race.racers) {
       if (other === r || other.finished || !sameLane(r, other)) continue;
@@ -163,8 +171,9 @@ export function driveRival(race: Race, r: RacerState, input: DrivingInput): void
 
   const grip = circuit.preset.gripMultiplier * (seg.terrain === 'ice' ? 0.88 : 1);
   const force = lateralForce(r, seg, grip);
+  const wind = seg.wind ? seg.wind * (r.gliding ? 0.56 : 0.34) / r.weight : 0;
   const correction = (r.targetX - r.x) * (easy ? 2.3 : 3.9) - r.lateralSpeed * 0.39;
-  const aim = r.driftDir ? (correction + force - r.driftDir * 0.86) / 1.31 : (correction + force) / 1.78;
+  const aim = r.driftDir ? (correction + force - wind - r.driftDir * 0.86) / 1.31 : (correction + force - wind) / 1.78;
   input.steer = clamp(aim, -1, 1);
   if (input.drift && !r.driftDir && r.jump !== 'ramp') input.steer = Math.sign(look) * 0.54;
 }

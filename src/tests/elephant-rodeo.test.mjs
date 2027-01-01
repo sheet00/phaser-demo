@@ -7,7 +7,7 @@ import {
   saveBestRaceRank, saveBestRaceTime, TOTAL_LAPS,
 } from '../src/components/elephant-rodeo/types.ts';
 import {
-  attackWarning, closeFinish, createRace, DASH_COOLDOWN, distanceOnTrack, getLap, IDLE, rivalGap,
+  attackWarning, closeFinish, createRace, DASH_COOLDOWN, distanceOnTrack, getLap, IDLE, isGeyserActive, rivalGap,
   STEP, underThreat, WATER_CAPACITY,
 } from '../src/components/elephant-rodeo/raceModel.ts';
 import { RaceKeys, commandFor } from '../src/components/elephant-rodeo/raceKeys.ts';
@@ -16,7 +16,7 @@ import {
   collectBox, nextTarget, rollItemForRank, spin, spray, updateHazards, useItem,
 } from '../src/components/elephant-rodeo/raceItems.ts';
 import { createSession, resetSession, advanceSession, setOverlay } from '../src/components/elephant-rodeo/raceSession.ts';
-import { fogFactor, RoadProjection } from '../src/components/elephant-rodeo/projection.ts';
+import { advanceCamera, fogFactor, RoadProjection } from '../src/components/elephant-rodeo/projection.ts';
 import { blendColor } from '../src/components/elephant-rodeo/scenery.ts';
 import { RaceClock, stepRace } from '../src/components/elephant-rodeo/simulation.ts';
 
@@ -867,6 +867,100 @@ test('大気遠近法の色補間とフォグ係数、丘の隠面クリップ�
   for (let i = 1; i < road.slices.length; i++) {
     assert.ok(road.slices[i].clipY <= road.slices[i - 1].clipY + 1e-6);
   }
+});
+
+test('3コースの絶対標高は周回境界で連続し、急坂でカメラピッチと水平線・せり上がりが連動する', () => {
+  for (const preset of COURSE_PRESETS) {
+    const c = buildCircuit(preset);
+    const elevations = c.segments.map(s => s.elevation);
+    const span = Math.max(...elevations) - Math.min(...elevations);
+    assert.ok(span >= 45, preset.name + ' の高低差スパン不足: ' + span);
+    assert.ok(Math.abs(c.segments[0].elevation - c.segments.at(-1).elevation) < 2.5);
+  }
+
+  const v = createSession();
+  resetSession(v, 2, true, 77); // ブリザード：z=40付近は急登坂、z=80付近は急降下
+  const road = new RoadProjection();
+  position(v.state.player, 40, 0, 26);
+  v.state.camera.pitch = 0;
+  road.project(1280, 720, v.state);
+  const peakY = Math.min(...road.slices.slice(2, 35).map(s => s.y));
+  assert.ok(peakY < road.horizon, '上り坂の丘が水平線より上へせり上がること');
+
+  for (let i = 0; i < 40; i++) advanceCamera(v.state, 1 / 60, false);
+  const climbPitch = v.state.camera.pitch;
+  assert.ok(climbPitch > 0.4, '登坂中にカメラピッチが上向きに追従すること');
+  road.project(1280, 720, v.state);
+  const climbHorizon = road.horizon;
+
+  position(v.state.player, 82, 0, 26);
+  for (let i = 0; i < 80; i++) advanceCamera(v.state, 1 / 60, false);
+  const dropPitch = v.state.camera.pitch;
+  assert.ok(dropPitch < -0.4, '急降下中にカメラピッチが下向きに追従すること');
+  road.project(1280, 720, v.state);
+  assert.ok(road.horizon < climbHorizon - 80, '急降下時は水平線が上がって見晴らしが広がること');
+});
+
+test('サバンナ間欠泉・サンセット大岩・ブリザード横風の3コース固有ギミックが仕様通り動作する', () => {
+  // サバンナ間欠泉：噴出中のみ大ジャンプ＋水満タン補給
+  const savanna = raceAt(0);
+  const geyserSeg = savanna.circuit.segments.find(s => s.feature?.kind === 'geyser');
+  assert.ok(geyserSeg?.feature);
+  const gf = geyserSeg.feature;
+  savanna.time = 0;
+  while (isGeyserActive(savanna.time, gf.start)) savanna.time += 0.1;
+  savanna.player.water = 0;
+  position(savanna.player, gf.start + 1, gf.x, 22);
+  drive(savanna, gas);
+  assert.equal(savanna.player.jump, null);
+  while (!isGeyserActive(savanna.time, gf.start)) savanna.time += 0.1;
+  position(savanna.player, gf.start + 1, gf.x, 22);
+  drive(savanna, gas);
+  assert.equal(savanna.player.jump, 'ramp');
+  assert.equal(savanna.player.water, WATER_CAPACITY);
+  assert.ok(savanna.events.some(e => e.kind === 'geyser' && e.racer === savanna.player));
+
+  // サンセット大岩：通常接触でスピン、高高度ホップで回避、突進で粉砕＋加速ボーナス
+  const sunset = raceAt(1);
+  assert.ok(sunset.boulders.length >= 3);
+  const boulder = sunset.boulders[0];
+  sunset.time = 1;
+  boulder.x = Math.sin(sunset.time * 1.25 + boulder.id * 2.1) * 0.6;
+  position(sunset.player, boulder.z, boulder.x, 24);
+  sunset.player.altitude = 36;
+  updateHazards(sunset, STEP);
+  assert.equal(sunset.player.spinTimer, 0);
+
+  sunset.player.altitude = 0;
+  position(sunset.player, boulder.z, boulder.x, 24);
+  updateHazards(sunset, STEP);
+  assert.ok(sunset.player.spinTimer > 0);
+  assert.equal(sunset.player.hitBy, 'boulder');
+
+  sunset.player.spinTimer = 0;
+  sunset.player.hitProtection = 0;
+  sunset.player.chargeTimer = 0.8;
+  position(sunset.player, boulder.z, boulder.x, 28);
+  updateHazards(sunset, STEP);
+  assert.ok(boulder.brokenUntil > sunset.time);
+  assert.ok(sunset.player.boostTimer > 0.8);
+  assert.ok(sunset.events.some(e => e.kind === 'smash' && e.racer === sunset.player));
+
+  // ブリザード横風：風の向きに流され、重量マンモスは通常象より流されにくい
+  const blizzard = raceAt(2);
+  const windIdx = blizzard.circuit.segments.findIndex(s => s.wind === 1);
+  assert.ok(windIdx >= 0);
+  for (const seg of blizzard.circuit.segments) seg.curve = 0;
+  const light = blizzard.rivals[0];
+  const heavy = blizzard.player;
+  position(light, windIdx + 2, 0, 24);
+  position(heavy, windIdx + 2, 0, 24);
+  for (let i = 0; i < 40; i++) {
+    advanceRacer(blizzard, light, gas);
+    advanceRacer(blizzard, heavy, gas);
+  }
+  assert.ok(light.x > 0 && heavy.x > 0);
+  assert.ok(light.x > heavy.x, '軽量象の方が横風で大きく流されること');
 });
 
 test('不規則な入力とフレーム間隔で連戦しても、分岐・橋・トンネルの境界を守って完走する', () => {

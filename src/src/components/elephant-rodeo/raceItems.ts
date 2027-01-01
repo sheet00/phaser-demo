@@ -1,4 +1,4 @@
-import { clamp, distanceOnTrack, emit, isProtected, sameLane, SPRAY_DEFENSE_RADIUS, wrap } from './raceModel.ts';
+import { clamp, distanceOnTrack, emit, hasPower, isProtected, sameLane, SPRAY_DEFENSE_RADIUS, wrap } from './raceModel.ts';
 import type { Race } from './raceModel.ts';
 import type { Attack, ItemKind, RacerState } from './types.ts';
 
@@ -206,5 +206,22 @@ export function updateHazards(race: Race, dt: number): void {
       if (target && distanceOnTrack(target.z, c.z, length) < -2) c.life = 0;
     }
     if (c.life <= 0) race.coconuts.splice(i, 1);
+  }
+  for (const b of race.boulders) {
+    if (b.brokenUntil > race.time) continue;
+    b.z -= b.speed * dt;
+    if (b.originZ - b.z > b.span) b.z = b.originZ;
+    b.x = Math.sin(race.time * 1.25 + b.id * 2.1) * 0.6;
+    for (const r of race.racers) {
+      if (r.finished || r.altitude > 28) continue;
+      if (Math.abs(distanceOnTrack(r.z, b.z, length)) > 1.35 || Math.abs(r.x - b.x) > 0.34) continue;
+      if (hasPower(r)) {
+        b.brokenUntil = race.time + 6.5;
+        r.boostTimer = Math.max(r.boostTimer, 0.95);
+        emit(race, r, 'smash');
+        break;
+      }
+      spin(race, r, 'boulder', 0.86, 'boulder');
+    }
   }
 }

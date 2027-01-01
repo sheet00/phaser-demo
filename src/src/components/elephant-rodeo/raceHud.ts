@@ -6,7 +6,9 @@ import { ALL_ITEM_KINDS, formatRaceTime, ITEM_CATALOG, TOTAL_LAPS } from './type
 import { CORAL, DARK, GOLD, INK, LIGHT, PALE, UiCanvas, YELLOW } from './uiCanvas';
 import type { RaceView } from './uiCanvas';
 
-const attackNames = { banana: 'バナナ', coconut: '追尾弾', roar: '衝撃波', charge: '突進', stomp: '踏みつけ', water: '放水' };
+const attackNames = {
+  banana: 'バナナ', coconut: '追尾弾', roar: '衝撃波', charge: '突進', stomp: '踏みつけ', water: '放水', boulder: '大岩',
+};
 
 function status(v: RaceView): [string, number] | null {
   const { race } = v;
@@ -36,10 +38,21 @@ function status(v: RaceView): [string, number] | null {
     const distance = distanceOnTrack(gate.start, p.z, race.circuit.length);
     return [arrow + (distance > 24 ? '　縞の柵が目印' : '　C の突進で近道'), GOLD];
   }
+  for (const b of race.boulders) {
+    if (b.brokenUntil > race.time) continue;
+    const dz = distanceOnTrack(b.z, p.z, race.circuit.length);
+    if (dz > 0 && dz < 28 && Math.abs(b.x - p.x) < 0.6) {
+      if (p.chargeTimer || p.rainbowTimer) return ['大岩に体当たりで粉砕！', GOLD];
+      return [p.chargeCooldown ? '転がる大岩に注意' : '大岩に注意　かわすか C で粉砕', GOLD];
+    }
+  }
   if (getLap(race) === 1 && !p.jump) {
     for (let i = 0; i <= 26; i++) {
       const feature = segmentAt(race.circuit, p.z + i).feature;
       if (!feature) continue;
+      if (feature.kind === 'geyser' && Math.abs(feature.x - p.x) < feature.half + 0.25) {
+        return ['間欠泉　水柱で大ジャンプ＆給水', 0x7cecff];
+      }
       if (feature.kind === 'ramp' && Math.abs(feature.x - p.x) < feature.half + 0.28) {
         return ['ジャンプ台　Space 長押しで滑空', 0x7cecff];
       }
@@ -50,6 +63,7 @@ function status(v: RaceView): [string, number] | null {
   if (p.rainbowTimer) return ['無敵　' + p.rainbowTimer.toFixed(1) + ' 秒', 0xe1baff];
   if (p.wetTimer) return ['放水で減速中', 0x7ee9ff];
   if (p.inMud && !p.boostTimer && !p.chargeTimer) return [race.circuit.preset.isMammoth ? '深雪で減速中' : '泥で減速中', GOLD];
+  if (seg.wind) return [seg.wind > 0 ? '横風 →　左へ踏ん張ろう' : '← 横風　右へ踏ん張ろう', 0xb7ebff];
   if (seg.terrain === 'ice' && !p.driftDir) return ['氷の路面　早めにハンドルを切ろう', 0xb7ebff];
   if (p.branch && p.branch === seg.fork?.side) return ['近道を走行中', 0x8df7d8];
   if (p.driftCharge >= 1) return ['離すとターボ　' + Math.floor(p.driftCharge) + ' / 3', GOLD];

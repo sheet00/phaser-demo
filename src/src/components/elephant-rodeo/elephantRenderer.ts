@@ -125,8 +125,9 @@ export function renderPlayerElephant(
   const bodyDark = isRainbow ? rainbowCol : player.darkColor;
   const bodyMain = isRainbow ? 0xffffff : player.bodyColor;
   const bodyLight = isMammoth ? 0xb78352 : 0xb4cee0;
+  const slopeLean = Phaser.Math.Clamp(segmentAt(state.circuit, player.z).hill, -1.5, 1.5);
   const headShiftX = player.steer * 24 + (isDrifting ? driftDir * 28 : 0);
-  const headY = -88 + (player.chargeTimer ? 14 : 0) + Math.sin(player.stride * 2) * 2.5;
+  const headY = -88 + slopeLean * 6 + (player.chargeTimer ? 14 : 0) + Math.sin(player.stride * 2) * 2.5;
   const earFlap = Math.sin(clock * (12 + speedRatio * 10)) * (3 + speedRatio * 5);
   const earSpread = 8 + speedRatio * 10 + (boostTimer > 0 ? 12 : 0) + (isDrifting ? 10 : 0) + earFlap + (player.gliding ? 31 : 0);
 

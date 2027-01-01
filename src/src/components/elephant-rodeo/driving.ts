@@ -1,6 +1,6 @@
 import { MAX_BASE_SPEED, MAX_BOOST_SPEED, MAX_RAINBOW_SPEED, TOTAL_LAPS } from './types.ts';
 import type { Direction, RacerState, TrackSegment } from './types.ts';
-import { clamp, DASH_COOLDOWN, distanceOnTrack, emit, hasPower, RAMP_HEIGHT, sameLane, segmentAt, STEP, WATER_CAPACITY } from './raceModel.ts';
+import { clamp, DASH_COOLDOWN, distanceOnTrack, emit, hasPower, isGeyserActive, RAMP_HEIGHT, sameLane, segmentAt, STEP, WATER_CAPACITY } from './raceModel.ts';
 import type { DrivingInput, Race } from './raceModel.ts';
 import { collectBox, shockwave, spray, useItem } from './raceItems.ts';
 
@@ -121,6 +121,18 @@ function updateDrift(race: Race, r: RacerState, input: DrivingInput, curve: numb
 
 function applySurface(race: Race, r: RacerState, segment: TrackSegment, braking: boolean): void {
   const { feature } = segment;
+  if (feature?.kind === 'geyser' && isGeyserActive(race.time, feature.start) &&
+    Math.abs(r.x - feature.x) <= feature.half && r.altitude <= 20 &&
+    !r.spinTimer && r.jump !== 'ramp' && !r.stomping) {
+    r.jump = 'ramp';
+    r.altitude = Math.max(r.altitude, 18);
+    r.lift = 520;
+    r.glideTime = 0;
+    r.driftDir = 0;
+    r.driftCharge = 0;
+    r.water = WATER_CAPACITY;
+    emit(race, r, 'geyser');
+  }
   const surface = feature && Math.abs(r.x - feature.x) <= feature.half && r.altitude <= 8 ? feature : undefined;
   r.inMud = surface?.kind === 'mud';
   const inWater = surface?.kind === 'water';
@@ -196,7 +208,7 @@ function speedLimit(race: Race, r: RacerState, segment: TrackSegment): number {
     if (r.driftDir) top *= 0.963;
   }
   if (r.wetTimer) top *= 0.81;
-  return top * (1 - clamp(segment.hill, -1.4, 1.4) * 0.028);
+  return top * (1 - clamp(segment.hill, -1.6, 1.6) * 0.032);
 }
 
 function updateSpeed(race: Race, r: RacerState, input: DrivingInput, seg: TrackSegment): void {
@@ -251,7 +263,8 @@ function steer(race: Race, r: RacerState, input: DrivingInput, seg: TrackSegment
   const turn = r.driftDir ? r.driftDir * 0.86 + r.steer * 1.31 : r.steer * 1.78;
   const command = turn * Math.min(1.13, speed * 1.35);
   const force = lateralForce(r, seg, grip);
-  const lateral = command * (r.gliding ? 0.78 : 1) - force * (r.gliding ? 0.64 : 1);
+  const wind = seg.wind ? seg.wind * (r.gliding ? 0.56 : 0.34) / r.weight : 0;
+  const lateral = command * (r.gliding ? 0.78 : 1) - force * (r.gliding ? 0.64 : 1) + wind;
   const inertia = (ice ? 5.4 : r.gliding ? 7 : 12.3) * grip / r.weight;
   r.lateralSpeed += (lateral - r.lateralSpeed) * STEP * inertia;
   r.x += r.lateralSpeed * STEP;

@@ -153,6 +153,19 @@ export function handleRaceEvent(v: RaceView, sound: RaceSoundEngine, event: Race
       sound.playLaunch();
       burst(v, width, height, 'wind');
       break;
+    case 'geyser':
+      sound.playGeyser();
+      burst(v, width, height, 'splash');
+      ring(v, width, height, 0x5be3ff);
+      banner(v, '間欠泉ジャンプ！', 0x7cecff);
+      break;
+    case 'smash':
+      sound.playBoulderSmash();
+      burst(v, width, height, 'wood');
+      burst(v, width, height, 'spark');
+      ring(v, width, height, GOLD);
+      banner(v, '大岩を粉砕！', GOLD);
+      break;
     case 'glide':
       sound.playGlide();
       ring(v, width, height, 0x7cecff);

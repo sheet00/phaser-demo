@@ -4,13 +4,14 @@ import { lanePoint, type RoadProjection } from './projection';
 import { drawLandmarks } from './landmarks';
 import { drawRoad } from './roadRenderer';
 import { blendColor, drawScenery, quad, rainbowTint } from './scenery';
-import type { BananaHazard, CoconutProjectile, RacerState, RaceRenderState, RoadPropKind } from './types';
+import type { BananaHazard, BoulderHazard, CoconutProjectile, RacerState, RaceRenderState, RoadPropKind } from './types';
 
 type Graphics = Phaser.GameObjects.Graphics;
 type RoadObject =
   | { distance: number; racer: RacerState }
   | { distance: number; banana: BananaHazard }
-  | { distance: number; coconut: CoconutProjectile };
+  | { distance: number; coconut: CoconutProjectile }
+  | { distance: number; boulder: BoulderHazard };
 
 export function renderRaceWorld(g: Graphics, width: number, height: number, state: RaceRenderState,
   road: RoadProjection, reducedMotion: boolean, fg?: Graphics): void {
@@ -36,6 +37,9 @@ export function renderRaceWorld(g: Graphics, width: number, height: number, stat
     }
     for (const banana of state.bananas) objects.push({ distance: at(banana.z), banana });
     for (const coconut of state.coconuts) objects.push({ distance: at(coconut.z), coconut });
+    for (const boulder of state.boulders) {
+      if (boulder.brokenUntil <= state.raceTime) objects.push({ distance: at(boulder.z), boulder });
+    }
   }
   objects.sort((a, b) => a.distance - b.distance);
   let cursor = objects.length - 1;
@@ -47,8 +51,9 @@ export function renderRaceWorld(g: Graphics, width: number, height: number, stat
     const f = slices[k + 1];
     const seg = circuit.segments[n.idx];
     const occluded = n.y > n.clipY + 2;
-    const tallVisible = n.y <= n.clipY + 90 * n.scale;
-    if (n.y > f.y && !occluded) drawRoad(g, width, n, f, seg, state, k === 0);
+    const roadVisible = f.y <= n.clipY + 2;
+    const tallVisible = n.y <= n.clipY + 95 * n.scale;
+    if (n.y > f.y && roadVisible) drawRoad(g, width, n, f, seg, state, k === 0);
     if (tallVisible && n.y < height * 1.22) drawLandmarks(g, width, n, circuit, clock);
     if (tallVisible && n.idx === 0 && n.y < height * 1.18) drawStartGate(g, n.cx, n.y, n.half, n.scale, clock);
     if (!occluded && !seg.sign && seg.chevronDir && n.y < height * 1.18) {
@@ -75,13 +80,16 @@ export function renderRaceWorld(g: Graphics, width: number, height: number, stat
       const clipY = n.clipY + (f.clipY - n.clipY) * t;
       const scale = n.scale + (f.scale - n.scale) * t;
       const fog = n.fog + (f.fog - n.fog) * t;
-      const lane = 'racer' in obj ? obj.racer.x : 'banana' in obj ? obj.banana.x : obj.coconut.x;
+      const lane = 'racer' in obj ? obj.racer.x : 'banana' in obj ? obj.banana.x : 'coconut' in obj ? obj.coconut.x : obj.boulder.x;
       const x = lanePoint(n, lane) * (1 - t) + lanePoint(f, lane) * t;
       if (x < -200 * scale || x > width + 200 * scale) continue;
       // プレイヤーより手前（カメラ側）にある対象は前景レイヤーに描き、追い抜きや追尾弾の前後関係を保つ。
       const target = fg && (phase === 'countdown' || phase === 'racing') && obj.distance < playerDist - 0.15 ? fg : g;
       if ('banana' in obj && y <= clipY + 6) drawBananaHazard(target, x, y, scale, obj.banana);
       if ('coconut' in obj && y <= clipY + 24 * scale) drawCoconutProjectile(target, x, y, scale, obj.coconut, clock);
+      if ('boulder' in obj && y <= clipY + 62 * scale) {
+        drawBoulderHazard(target, x, y, scale, obj.boulder, clock, fog, biome.fog, sunOffset);
+      }
       if ('racer' in obj && y <= clipY + 85 * scale) {
         const locked = state.coconuts.some(c => c.ownerId === player.id && c.targetId === obj.racer.id);
         const inTunnel = segmentAt(circuit, obj.racer.z).terrain === 'tunnel';
@@ -181,6 +189,17 @@ export function renderRaceEffects(
   }
 
   if (!reducedMotion && segmentAt(state.circuit, state.player.z).terrain !== 'tunnel') {
+    const seg = segmentAt(state.circuit, state.player.z);
+    if (seg.wind) {
+      const dir = seg.wind;
+      for (let i = 0; i < 14; i++) {
+        const phase = ((state.clock * 2.4 + i * 0.17) % 1);
+        const x0 = dir > 0 ? phase * (width + 260) - 130 : width + 130 - phase * (width + 260);
+        const y0 = ((i * 97) % Math.max(1, height * 0.78)) + height * 0.08;
+        fx.lineStyle(2.4, 0xdff6ff, 0.36 * (1 - Math.abs(phase - 0.5)));
+        fx.lineBetween(x0, y0, x0 - dir * 135, y0 + 18);
+      }
+    }
     const courseId = state.circuit.preset.id;
     const color = courseId === 'blizzard' ? 0xffffff : courseId === 'sunset' ? 0xffc682 : 0xfff4c2;
     const alpha = courseId === 'blizzard' ? 0.8 : courseId === 'sunset' ? 0.42 : 0.48;
@@ -406,6 +425,35 @@ function drawCoconutProjectile(
   g.fillCircle(x, cy, 15 * s);
   g.fillStyle(0x8d6e63, 1);
   g.fillCircle(x + Math.cos(clock * 20) * 4.5 * s, cy - 3 * s, 5.5 * s);
+}
+
+function drawBoulderHazard(
+  g: Graphics,
+  x: number,
+  y: number,
+  scale: number,
+  boulder: BoulderHazard,
+  clock: number,
+  fog: number,
+  fogColor: number,
+  sunOffset: number,
+): void {
+  if (scale < 0.035) return;
+  const s = scale * 2.05;
+  const r = 34 * s;
+  const cy = y - r * 0.92;
+  const roll = clock * 7 + boulder.id * 1.9;
+  const tone = (c: number) => blendColor(c, fogColor, fog * 0.72);
+  g.fillStyle(0x1f1412, 0.32 * (1 - fog * 0.7)).fillEllipse(x - sunOffset * 12 * s, y + 3 * s, r * 2.35, r * 0.56);
+  g.fillStyle(tone(0x5b3027)).fillCircle(x, cy, r);
+  g.fillStyle(tone(0x8b4a36)).fillCircle(x - r * 0.08, cy - r * 0.08, r * 0.88);
+  g.fillStyle(tone(0xca784a)).fillEllipse(x - r * 0.2, cy - r * 0.3, r * 0.92, r * 0.55);
+  // 転がり感を出す回転する岩の稜線・くぼみ
+  for (let i = 0; i < 3; i++) {
+    const a = roll + i * 2.09;
+    g.fillStyle(tone(0x47231e), 0.75).fillCircle(x + Math.cos(a) * r * 0.48, cy + Math.sin(a) * r * 0.42, r * 0.2);
+  }
+  g.fillStyle(0xffc996, 0.38 * (1 - fog)).fillCircle(x - r * 0.28, cy - r * 0.34, r * 0.16);
 }
 
 function drawRivalElephant(g: Graphics, x: number, y: number, scale: number,

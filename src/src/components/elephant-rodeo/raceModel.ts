@@ -1,6 +1,6 @@
 import { buildCircuit, createInitialRacers, TOTAL_LAPS } from './types.ts';
 import type {
-  BananaHazard, CircuitData, CoconutProjectile, CoursePreset, Difficulty, RacerState, TrackSegment,
+  BananaHazard, BoulderHazard, CircuitData, CoconutProjectile, CoursePreset, Difficulty, RacerState, TrackSegment,
 } from './types.ts';
 
 export const STEP = 1 / 120;
@@ -25,6 +25,7 @@ export const IDLE: DrivingInput = {
 
 export type RaceEventKind =
   | 'hop' | 'drift' | 'launch' | 'land' | 'glide' | 'stomp' | 'turbo' | 'pad' | 'draft'
+  | 'geyser' | 'smash'
   | 'box' | 'item' | 'trap' | 'throw' | 'roar' | 'rainbow' | 'attack' | 'guard'
   | 'spin' | 'bump' | 'charge' | 'water' | 'refill' | 'wet' | 'break' | 'blocked'
   | 'lap' | 'pass' | 'goal';
@@ -59,7 +60,21 @@ export interface Race {
   nextId: number;
   bananas: BananaHazard[];
   coconuts: CoconutProjectile[];
+  boulders: BoulderHazard[];
   events: RaceEvent[];
+}
+
+export function isGeyserActive(time: number, start: number): boolean {
+  return Math.sin(time * 2.1 + start * 0.17) > -0.25;
+}
+
+function createBoulders(preset: CoursePreset): BoulderHazard[] {
+  if (preset.id !== 'sunset') return [];
+  return [
+    { id: 1, z: 152, originZ: 154, span: 44, x: 0.2, speed: 9.5, brokenUntil: 0 },
+    { id: 2, z: 278, originZ: 280, span: 42, x: -0.25, speed: 10.5, brokenUntil: 0 },
+    { id: 3, z: 454, originZ: 456, span: 44, x: 0.15, speed: 10.0, brokenUntil: 0 },
+  ];
 }
 
 export function createRace(preset: CoursePreset, difficulty: Difficulty, seed = Math.random() * 0x100000000): Race {
@@ -75,7 +90,7 @@ export function createRace(preset: CoursePreset, difficulty: Difficulty, seed = 
     circuit: buildCircuit(preset), player, rivals, racers, inputs: racers.map(() => ({ ...IDLE })),
     order: [...racers].sort(compareRacers), difficulty, time: 0,
     lapTimes: [], stats: { topSpeed: 0, driftTurbos: 0, guards: 0, hits: 0, shortcuts: 0, drafts: 0 },
-    random, nextId: 1, bananas: [], coconuts: [], events: [],
+    random, nextId: 1, bananas: [], coconuts: [], boulders: createBoulders(preset), events: [],
   };
 }
 

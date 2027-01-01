@@ -280,6 +280,19 @@ export class RaceSoundEngine {
     this.defer(() => this.playTone(783.99, 'triangle', 0.16, 0.2), 55);
   }
 
+  public playGeyser(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    this.playFilteredNoise(1750, 1.1, 0.32, 0.24);
+    this.playLaunch();
+  }
+
+  public playBoulderSmash(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    this.playDrum(96, 28, 0.22, 0.34);
+    this.playFilteredNoise(620, 0.7, 0.24, 0.24);
+    this.playBoost(true);
+  }
+
   public playUiMove(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
     this.playTone(540, 'triangle', 0.045, 0.11);

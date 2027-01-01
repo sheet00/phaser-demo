@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { RAMP_HEIGHT } from './raceModel';
+import { isGeyserActive, RAMP_HEIGHT } from './raceModel';
 import { lanePoint } from './projection';
 import type { RoadSlice } from './projection';
 import { blendColor, quad } from './scenery';
@@ -14,11 +14,40 @@ function strip(g: Graphics, n: RoadSlice, f: RoadSlice, x0: number, x1: number, 
 }
 
 function drawFeature(g: Graphics, n: RoadSlice, f: RoadSlice, feature: TrackFeature,
-  clock: number, snow: boolean): void {
+  clock: number, snow: boolean, simTime: number): void {
   const { x, half, start, kind, length } = feature;
   const i = n.idx - start;
   const nx = lanePoint(n, x);
   const fx = lanePoint(f, x);
+  if (kind === 'geyser') {
+    const nw = half * n.half;
+    const fw = half * f.half;
+    const clear = 1 - n.fog * 0.7;
+    const active = isGeyserActive(simTime, start);
+    g.fillStyle(0x1f9bc4, 0.92 * clear);
+    quad(g, fx - fw, f.y, fx + fw, f.y, nx + nw, n.y + 1, nx - nw, n.y + 1);
+    g.fillStyle(active ? 0x9ef9ff : 0x57d6f0, 0.88 * clear);
+    quad(g, fx - fw * 0.72, f.y, fx + fw * 0.72, f.y, nx + nw * 0.72, n.y + 1, nx - nw * 0.72, n.y + 1);
+    if (i === Math.floor(length / 2) && n.scale > 0.06) {
+      const s = n.scale;
+      if (active) {
+        const jetH = (175 + Math.sin(clock * 24 + start) * 26) * s;
+        const jetW = Math.max(8, nw * 0.62);
+        g.fillStyle(0x5be3ff, 0.72 * clear);
+        quad(g, nx - jetW * 0.7, n.y, nx + jetW * 0.7, n.y, nx + jetW * 0.42, n.y - jetH, nx - jetW * 0.42, n.y - jetH);
+        g.fillStyle(0xeaffff, 0.92 * clear);
+        quad(g, nx - jetW * 0.36, n.y, nx + jetW * 0.36, n.y, nx + jetW * 0.2, n.y - jetH * 1.06, nx - jetW * 0.2, n.y - jetH * 1.06);
+        g.fillStyle(0xffffff, 0.88 * clear).fillEllipse(nx, n.y - jetH, jetW * 1.9, Math.max(6, 26 * s));
+        g.fillStyle(0x9ff8ff, 0.72 * clear).fillEllipse(nx, n.y, jetW * 2.1, Math.max(4, 14 * s));
+      } else {
+        for (let b = -1; b <= 1; b++) {
+          const rise = ((clock * 2.6 + b * 0.31 + 2) % 1) * 34 * s;
+          g.fillStyle(0xe4ffff, 0.8 * clear).fillCircle(nx + b * nw * 0.35, n.y - rise, Math.max(2, 6 * s));
+        }
+      }
+    }
+    return;
+  }
   if (kind === 'water' || kind === 'mud') {
     const water = kind === 'water';
     const u = i / length;
@@ -169,7 +198,13 @@ export function drawRoad(g: Graphics, width: number, n: RoadSlice, f: RoadSlice,
   const tunnel = seg.terrain === 'tunnel';
   const snow = biome.snowing;
   const rawWater = id === 'sunset' ? 0xa9463d : snow ? 0x3c81a9 : 0x30aabe;
-  const groundCol = blendColor(bridge ? rawWater : alt ? biome.grassLight : biome.grassDark, biome.fog, fog);
+  // 勾配に応じた明暗（ランバート風シェーディング）で上り坂と急降下を一目で視認できるようにする。
+  const slopeLight = Math.max(-0.16, Math.min(0.16, seg.hill * 0.095));
+  const shadeSlope = (c: number) => (slopeLight > 0
+    ? blendColor(c, 0xfff8e6, slopeLight)
+    : blendColor(c, 0x201c2c, -slopeLight));
+  const baseGround = bridge ? rawWater : shadeSlope(alt ? biome.grassLight : biome.grassDark);
+  const groundCol = blendColor(baseGround, biome.fog, fog);
   g.fillStyle(groundCol);
   g.fillRect(-120, f.y - 0.3, width + 240, n.y - f.y + 1.5);
   if (bridge) {
@@ -189,10 +224,10 @@ export function drawRoad(g: Graphics, width: number, n: RoadSlice, f: RoadSlice,
     const dx = width * (0.47 + Math.sin(n.idx * 34 + state.clock * 1.4) * 0.52);
     g.fillEllipse(dx, n.y, n.half * 0.8, 4 * n.scale);
   }
-  const rawRoad = bridge ? (alt ? 0xb97853 : 0xb16c4a)
-    : ice ? (alt ? 0x99d6ef : 0x8dcbe9) : alt ? biome.roadLight : biome.roadDark;
+  const rawRoad = shadeSlope(bridge ? (alt ? 0xb97853 : 0xb16c4a)
+    : ice ? (alt ? 0x99d6ef : 0x8dcbe9) : alt ? biome.roadLight : biome.roadDark);
   const road = blendColor(rawRoad, biome.fog, fog);
-  const curb = blendColor(alt ? biome.curbA : biome.curbB, biome.fog, fog);
+  const curb = blendColor(shadeSlope(alt ? biome.curbA : biome.curbB), biome.fog, fog);
   const rutColor = blendColor(rawRoad, 0x2a1d14, ice ? 0.08 : 0.16);
   const fork = !!seg.fork || f.split > 0;
   const parts = fork ? 2 : 1;
@@ -254,7 +289,9 @@ export function drawRoad(g: Graphics, width: number, n: RoadSlice, f: RoadSlice,
     g.fillStyle(ice ? 0xfaffff : snow ? 0x639ac5 : 0x674e2a, (ice ? 0.54 : 0.16) * clear);
     g.fillEllipse(n.cx + n.half * x, n.y, (ice ? 125 : 18) * n.scale, 4 * n.scale);
   }
-  if (seg.feature) drawFeature(g, n, f, seg.feature, state.clock, snow);
+  if (seg.feature) {
+    drawFeature(g, n, f, seg.feature, state.clock, snow, state.phase === 'title' ? state.clock : state.raceTime);
+  }
   if (tunnel) {
     g.fillStyle(0x12253d, 0.38);
     strip(g, n, f, -1.12, 1.12, 0);

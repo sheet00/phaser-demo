@@ -49,12 +49,14 @@ export class RoadProjection {
     const a = segmentAt(circuit, base);
     const b = segmentAt(circuit, base + 1);
     const localSlope = interpolate(a.hill, b.hill, frac);
+    const playerElevation = interpolate(a.elevation, b.elevation, frac);
     const split = interpolate(a.split, b.split, frac) * 0.54;
     const angle = circuit.minimap[base % circuit.length].angle;
     const next = circuit.minimap[(base + 1) % circuit.length].angle;
     this.heading = angle + Math.atan2(Math.sin(next - angle), Math.cos(next - angle)) * frac;
     this.base = base - BEHIND;
-    this.horizon = height * (0.388 + clamp(localSlope, -1.4, 1.4) * 0.044 - camera.lift * 0.048);
+    const pitchShift = clamp(camera.pitch, -1.8, 1.8) * 0.135;
+    this.horizon = height * clamp(0.4 + pitchShift - camera.lift * 0.045, 0.16, 0.65);
     this.footY = height * (0.884 + camera.lift * 0.045);
     this.centerX = width / 2 + camera.sway * height;
     const scale = worldScale(width, height);
@@ -63,10 +65,9 @@ export class RoadProjection {
     const lateral = player.x + Math.sign(player.x) * split;
     let turn = 0;
     let offset = 0;
-    let elevation = 0;
     let previous: TrackSegment = a;
 
-    // 先頭区間の端数も積分し、区間境界を越えたときに画面全体が跳ねないようにする。
+    // 絶対標高とカメラのピッチ角から射影し、上り坂のせり上がりと急降下の見晴らしを出す。
     for (let i = 0; i < this.slices.length; i++) {
       const s = this.slices[i];
       const dist = i - BEHIND - frac;
@@ -76,13 +77,15 @@ export class RoadProjection {
         const ds = Math.min(dist, 1);
         offset += turn * ds + previous.curve * ds * ds * 0.5;
         turn += previous.curve * ds;
-        elevation += (previous.hill - localSlope) * ds;
       }
       const perspective = depth / (depth + dist);
+      const dy = dist > 0
+        ? (segment.elevation - playerElevation) - camera.pitch * dist
+        : (localSlope - camera.pitch) * dist;
       s.scale = scale * perspective;
       s.half = half * perspective;
       s.cx = this.centerX + (offset * 0.0118 - lateral) * s.half;
-      s.y = this.horizon + (this.footY - this.horizon - elevation * height * 0.019) * perspective;
+      s.y = this.horizon + (this.footY - this.horizon) * perspective - dy * height * 0.042 * perspective;
       s.split = segment.split * 0.54;
       s.fog = fogFactor(Math.max(0, dist));
       previous = segment;
@@ -100,16 +103,21 @@ export class RoadProjection {
 
 export function advanceCamera(state: RaceRenderState, dt: number, reducedMotion: boolean): void {
   const { player: r, camera, circuit } = state;
-  const curve = segmentAt(circuit, r.z).curve;
+  const current = segmentAt(circuit, r.z);
+  const ahead = segmentAt(circuit, r.z + 5);
+  const curve = current.curve;
   const ease = 1 - Math.exp(-dt * 6.8);
+  const pitchEase = 1 - Math.exp(-dt * 3.4);
   const power = r.boostTimer || r.rainbowTimer || r.chargeTimer;
   const speed = clamp((r.speed - 18) / 20, 0, 1);
   const bank = (curve * 0.012 + r.steer * 0.019 + r.driftDir * 0.017) * Math.min(1, r.speed / 18);
   const landing = Math.sin(r.landing * 31) * r.landing * 0.033;
   const bump = Math.sin(state.clock * 61) * r.bumpTimer * 0.016;
+  const targetPitch = (current.hill * 0.68 + ahead.hill * 0.32) * (reducedMotion ? 0.25 : 1);
   camera.bank += ((reducedMotion ? 0 : -bank) - camera.bank) * ease;
   camera.pullback += ((reducedMotion ? 0 : speed * 0.7 + (power ? 0.33 : 0)) - camera.pullback) * ease;
   camera.lift += ((reducedMotion ? 0 : r.altitude / 148) - camera.lift) * ease;
   camera.sway += ((reducedMotion ? 0 : r.steer * 0.024 + r.driftDir * 0.028) - camera.sway) * ease;
+  camera.pitch += (targetPitch - camera.pitch) * pitchEase;
   camera.shake = reducedMotion ? 0 : landing + bump;
 }

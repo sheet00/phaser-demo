@@ -95,7 +95,7 @@ export const COURSE_PRESETS: CoursePreset[] = [
     id: 'savanna',
     name: 'サバンナ・サーキット',
     difficultyLabel: 'NORMAL',
-    subtitle: '水辺で補給し、草原の大橋を駆け抜けよう。',
+    subtitle: '間欠泉で飛び、草原の大橋を駆け抜けよう。',
     accentColor: '#34a853',
     accentHex: 0x34a853,
     isMammoth: false,
@@ -124,7 +124,7 @@ export const COURSE_PRESETS: CoursePreset[] = [
     id: 'sunset',
     name: 'サンセット・キャニオン',
     difficultyLabel: 'HARD',
-    subtitle: '連続カーブの先は、崖に沿った二つの分かれ道。',
+    subtitle: '転がる大岩をかわし、崖の分岐を攻めよう。',
     accentColor: '#ea4335',
     accentHex: 0xea4335,
     isMammoth: false,
@@ -153,7 +153,7 @@ export const COURSE_PRESETS: CoursePreset[] = [
     id: 'blizzard',
     name: 'ブリザード・マンモス峰',
     difficultyLabel: 'EXTREME',
-    subtitle: '氷の峠を滑空し、マンモスの突進で道を開こう。',
+    subtitle: '横風の峠を滑空し、マンモスの突進で道を開こう。',
     accentColor: '#4285f4',
     accentHex: 0x4285f4,
     isMammoth: true,
@@ -208,6 +208,16 @@ export interface CoconutProjectile {
   life: number;
 }
 
+export interface BoulderHazard {
+  id: number;
+  z: number;
+  x: number;
+  speed: number;
+  originZ: number;
+  span: number;
+  brokenUntil: number;
+}
+
 export interface ShockwaveFx {
   x: number;
   y: number;
@@ -254,7 +264,7 @@ export interface Shortcut {
 }
 
 export interface TrackFeature {
-  kind: 'ramp' | 'water' | 'mud' | 'boost';
+  kind: 'ramp' | 'water' | 'mud' | 'boost' | 'geyser';
   start: number;
   x: number;
   half: number;
@@ -264,7 +274,9 @@ export interface TrackFeature {
 export interface TrackSegment {
   curve: number;
   hill: number;
+  elevation: number;
   terrain?: 'bridge' | 'tunnel' | 'ice';
+  wind?: -1 | 1;
   feature?: TrackFeature;
   boxes?: ItemBoxSpot[];
   fork?: Shortcut;
@@ -290,7 +302,7 @@ export interface CircuitData {
   itemBoxes: ItemBoxSpot[];
 }
 
-export type Attack = 'banana' | 'coconut' | 'roar' | 'charge' | 'stomp';
+export type Attack = 'banana' | 'coconut' | 'roar' | 'charge' | 'stomp' | 'boulder';
 
 export interface RacerState {
   id: string;
@@ -357,6 +369,7 @@ export interface RaceRenderState {
   raceTime: number;
   bananas: BananaHazard[];
   coconuts: CoconutProjectile[];
+  boulders: BoulderHazard[];
   shockwaves: ShockwaveFx[];
   particles: ParticleFx[];
   snow: SnowParticle[];
@@ -369,6 +382,7 @@ export interface RaceRenderState {
     lift: number;
     sway: number;
     shake: number;
+    pitch: number;
   };
 }
 
@@ -503,6 +517,11 @@ export function buildCircuit(preset: CoursePreset): CircuitData {
     angle: angles[i],
   }));
 
+  const elevations: number[] = [];
+  for (let i = 0; i < TRACK_LENGTH; i += 1) {
+    elevations.push(courseElevation(preset.id, i, TRACK_LENGTH));
+  }
+
   const segments: TrackSegment[] = [];
   const curveScale = preset.id === 'sunset' ? 16.5 : preset.id === 'blizzard' ? 16.0 : 15.0;
   for (let i = 0; i < TRACK_LENGTH; i += 1) {
@@ -513,12 +532,10 @@ export function buildCircuit(preset: CoursePreset): CircuitData {
     while (dAngle < -Math.PI) dAngle += Math.PI * 2;
 
     const curve = Math.max(-1.95, Math.min(1.95, dAngle * curveScale));
-    const u = (i / TRACK_LENGTH) * Math.PI * 2;
-    const hill = preset.id === 'sunset'
-      ? Math.sin(u * 4 + 0.4) * 0.72 + Math.sin(u * 7 - 0.7) * 0.46 + Math.cos(u * 2) * 0.26
-      : preset.id === 'blizzard'
-        ? Math.sin(u * 4 - 0.3) * 0.78 + Math.cos(u * 6 + 1.1) * 0.48 + Math.sin(u * 9) * 0.2
-        : Math.sin(u * 3) * 0.56 + Math.sin(u * 6 + 0.8) * 0.34 + Math.cos(u * 2 - 0.5) * 0.22;
+    const ePrev = elevations[(i - 1 + TRACK_LENGTH) % TRACK_LENGTH];
+    const eNext = elevations[(i + 1) % TRACK_LENGTH];
+    const hill = (eNext - ePrev) * 0.5;
+    const elevation = elevations[i];
 
     const pickProp = (slot: number): RoadPropKind => {
       if (preset.id === 'blizzard') return slot % 3 === 0 ? 'rock' : 'pine';
@@ -531,7 +548,7 @@ export function buildCircuit(preset: CoursePreset): CircuitData {
     // きついカーブの外側に反射シェブロン看板を一定間隔で配置
     const chevronDir: -1 | 1 | undefined =
       Math.abs(curve) >= 0.72 && i % 7 === 0 ? (curve > 0 ? 1 : -1) : undefined;
-    segments.push({ curve, hill, propLeft, propRight, chevronDir, split: 0 });
+    segments.push({ curve, hill, elevation, propLeft, propRight, chevronDir, split: 0 });
   }
 
   const itemBoxes: ItemBoxSpot[] = [];
@@ -546,6 +563,9 @@ export function buildCircuit(preset: CoursePreset): CircuitData {
   }
   for (const [terrain, start, end] of course.terrain) {
     for (let i = start; i <= end; i++) segments[i].terrain = terrain;
+  }
+  for (const [start, end, dir] of course.winds ?? []) {
+    for (let i = start; i <= end; i++) segments[i].wind = dir;
   }
   for (const [start, end, side] of course.forks) {
     const fork: Shortcut = { start, end, side, openUntil: 0 };
@@ -570,6 +590,7 @@ export function buildCircuit(preset: CoursePreset): CircuitData {
 interface CourseLayout {
   features: [TrackFeature['kind'], number, number, number, number][];
   terrain: [NonNullable<TrackSegment['terrain']>, number, number][];
+  winds?: [number, number, -1 | 1][];
   forks: [number, number, -1 | 1][];
   boxes: number[];
 }
@@ -579,10 +600,12 @@ const COURSE_LAYOUTS: Record<CourseId, CourseLayout> = {
   savanna: {
     features: [
       ['boost', 40, 0, 0.33, 4], ['water', 81, -0.2, 0.72, 9],
+      ['geyser', 94, 0.32, 0.38, 4],
       ['mud', 119, 0.52, 0.31, 7], ['ramp', 161, 0, 0.85, 6],
       ['water', 185, 0, 1, 8], ['boost', 216, 0.47, 0.3, 4],
       ['mud', 267, -0.45, 0.3, 7], ['boost', 293, 0.14, 0.33, 4],
       ['mud', 343, -0.54, 0.33, 7], ['water', 362, 0.15, 0.62, 8],
+      ['geyser', 374, -0.28, 0.38, 4],
       ['boost', 429, 0.5, 0.33, 4], ['ramp', 477, -0.3, 0.52, 6],
       ['mud', 499, -0.45, 0.42, 7], ['boost', 539, 0.12, 0.33, 4],
     ],
@@ -618,10 +641,59 @@ const COURSE_LAYOUTS: Record<CourseId, CourseLayout> = {
     ],
     terrain: [['bridge', 58, 101], ['ice', 145, 184], ['tunnel', 193, 216],
       ['ice', 291, 336], ['bridge', 398, 441], ['ice', 485, 539]],
+    winds: [[104, 142, 1], [340, 394, -1]],
     forks: [[227, 273, 1], [354, 394, -1]],
     boxes: [49, 143, 219, 341, 468, 532],
   },
 };
+
+// 橋・トンネル・ジャンプ台・分岐と噛み合う閉ループの絶対標高（各要素は [中心地点, 幅, 高さ]）。
+const ELEVATION_PROFILES: Record<CourseId, [number, number, number][]> = {
+  savanna: [
+    [85, 28, -16],   // オアシスの低い水辺
+    [164, 30, 34],   // 大橋手前の展望大丘＋頂上ジャンプ台
+    [232, 26, -12],  // 橋を駆け下りた先の草原谷
+    [296, 24, 24],   // 中盤の加速丘
+    [360, 26, -14],  // 第2水辺の谷
+    [438, 28, 22],   // 分岐尾根の上り
+    [480, 22, 26],   // 第2大橋とジャンプ台の高台
+    [544, 26, -10],  // ゴール前の下り加速ゾーン
+  ],
+  sunset: [
+    [76, 26, 40],    // 鉱山トンネルを登り詰めた高台
+    [122, 25, -20],  // トンネル出口からの大落差ダウンヒル
+    [176, 22, 22],   // 急上昇の尾根
+    [224, 26, -16],  // 分岐を駆け下りる渓谷底
+    [304, 28, 42],   // 渓谷大橋の最高点＋ジャンプ台
+    [352, 24, -18],  // 大橋の先の急降下オアシス
+    [402, 26, 26],   // 第2分岐の崖上り
+    [482, 28, -22],  // 深い第2トンネルの谷底
+    [528, 22, 28],   // トンネル抜けの急上昇＋最終ジャンプ台
+  ],
+  blizzard: [
+    [64, 28, 46],    // 序盤の大峠登坂＋大滑空ジャンプ台
+    [118, 26, -20],  // 雪渓の谷底へ急降下
+    [166, 24, 24],   // 氷結の登り返し
+    [214, 24, 34],   // 氷河トンネル出口の断崖
+    [256, 24, -16],  // 分岐の急降下
+    [286, 22, 36],   // 第2峠のジャンプ台
+    [338, 26, -20],  // 深い氷の谷
+    [408, 28, 50],   // 最高峰のオーロラ大橋＋大ジャンプ
+    [474, 26, -16],  // ゴール手前の氷上ダウンヒル
+    [536, 24, 18],   // 最後の小さな起伏
+  ],
+};
+
+function courseElevation(courseId: CourseId, index: number, length: number): number {
+  let y = 0;
+  for (const [center, width, amp] of ELEVATION_PROFILES[courseId]) {
+    let d = index - center;
+    if (d > length / 2) d -= length;
+    if (d < -length / 2) d += length;
+    y += amp * Math.exp(-((d / width) ** 2));
+  }
+  return y;
+}
 
 function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
   const t2 = t * t;

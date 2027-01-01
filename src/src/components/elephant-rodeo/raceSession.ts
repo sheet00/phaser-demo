@@ -25,9 +25,10 @@ export interface RaceSession {
 function renderState(race: Race): RaceRenderState {
   return {
     phase: 'title', circuit: race.circuit, player: { ...race.player }, rivals: [], raceTime: 0,
-    bananas: race.bananas, coconuts: race.coconuts, shockwaves: [], particles: [], snow: [], clock: 0,
+    bananas: race.bananas, coconuts: race.coconuts, boulders: race.boulders,
+    shockwaves: [], particles: [], snow: [], clock: 0,
     screenFlash: 0, flashColor: 0xee583f,
-    camera: { bank: 0, pullback: 0, lift: 0, sway: 0, shake: 0 },
+    camera: { bank: 0, pullback: 0, lift: 0, sway: 0, shake: 0, pitch: 0 },
   };
 }
 
@@ -101,6 +102,7 @@ function finish(v: RaceSession): void {
   v.state.rivals = [];
   v.state.coconuts = [];
   v.state.bananas = [];
+  v.state.boulders = [];
 }
 
 function photoFinish(v: RaceSession, dt: number): void {
