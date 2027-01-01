@@ -440,13 +440,12 @@ export default function FallingGame() {
 
       // 画面外（地面下）に落下したアイテムの回収
       const { height } = this.scale;
-      itemsGroup.children.each((child) => {
+      for (const child of Array.from(itemsGroup.children)) {
         const item = child as Phaser.Types.Physics.Arcade.SpriteWithDynamicBody;
         if (item && item.y > height + 50) {
           item.destroy();
         }
-        return null;
-      });
+      }
 
       // プレイヤーの移動制御
       const speed = 460;

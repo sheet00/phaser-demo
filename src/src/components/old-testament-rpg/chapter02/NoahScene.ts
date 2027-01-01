@@ -167,7 +167,7 @@ export default class NoahChapterScene extends Phaser.Scene {
     this.phase = 'covenant';
     this.rain.clear();
     this.hint.setText('水が引き、鳩がオリーブの葉を持ち帰った。');
-    const dove = this.add.image(890, 180, 'noah_parrot').setScale(0.65).setTintFill(0xffffff).setDepth(50);
+    const dove = this.add.image(890, 180, 'noah_parrot').setScale(0.65).setTint(0xffffff).setTintMode(Phaser.TintModes.FILL).setDepth(50);
     const leaf = this.add.image(900, 195, 'noah_tiles', 652).setScale(1.2).setDepth(51);
     this.tweens.add({ targets: [dove, leaf], x: '-=410', y: '+=60', duration: 1300 });
     const rainbow = this.add.graphics().setDepth(45).setAlpha(0);

@@ -239,12 +239,11 @@ export default function PhaserGame() {
       }
 
       // 画面外（上端）に出たレーザーを無効化・非表示にする
-      lasers.children.iterate((child) => {
+      lasers.children.forEach((child) => {
         const laser = child as Phaser.Physics.Arcade.Sprite;
         if (laser.active && laser.y < 0) {
           laser.disableBody(true, true); // 物理ボディーを無効化して非表示にする
         }
-        return true;
       });
     }
 
