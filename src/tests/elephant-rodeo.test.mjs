@@ -16,6 +16,8 @@ import {
   collectBox, nextTarget, rollItemForRank, spin, spray, updateHazards, useItem,
 } from '../src/components/elephant-rodeo/raceItems.ts';
 import { createSession, resetSession, advanceSession, setOverlay } from '../src/components/elephant-rodeo/raceSession.ts';
+import { fogFactor, RoadProjection } from '../src/components/elephant-rodeo/projection.ts';
+import { blendColor } from '../src/components/elephant-rodeo/scenery.ts';
 import { RaceClock, stepRace } from '../src/components/elephant-rodeo/simulation.ts';
 
 const gas = { ...IDLE, gas: true };
@@ -846,6 +848,25 @@ test('前後ギャップとレースハイライト統計が走行中に正し�
 
   drive(race, gas, 10);
   assert.ok(race.stats.topSpeed >= 25);
+});
+
+test('大気遠近法の色補間とフォグ係数、丘の隠面クリップが正しく計算される', () => {
+  assert.equal(blendColor(0x000000, 0xffffff, 0), 0x000000);
+  assert.equal(blendColor(0x000000, 0xffffff, 1), 0xffffff);
+  assert.equal(blendColor(0x102030, 0x304050, 0.5), 0x203040);
+  assert.equal(fogFactor(0), 0);
+  assert.equal(fogFactor(15), 0);
+  assert.ok(fogFactor(30) > 0 && fogFactor(56) > fogFactor(30) && fogFactor(56) <= 0.9);
+
+  const v = createSession();
+  resetSession(v, 2, true, 99);
+  const road = new RoadProjection();
+  road.project(1280, 720, v.state);
+  assert.equal(road.slices[0].fog, 0);
+  assert.ok(road.slices.at(-1).fog > 0.7);
+  for (let i = 1; i < road.slices.length; i++) {
+    assert.ok(road.slices[i].clipY <= road.slices[i - 1].clipY + 1e-6);
+  }
 });
 
 test('不規則な入力とフレーム間隔で連戦しても、分岐・橋・トンネルの境界を守って完走する', () => {

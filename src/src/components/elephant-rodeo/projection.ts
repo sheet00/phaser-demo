@@ -8,10 +8,17 @@ export interface RoadSlice {
   half: number;
   scale: number;
   split: number;
+  fog: number;
+  clipY: number;
 }
 
 export const DRAW_DISTANCE = 56;
 export const BEHIND = 2;
+
+export function fogFactor(distance: number): number {
+  const u = clamp((distance - 15) / (DRAW_DISTANCE - 15), 0, 1);
+  return u * u * 0.86;
+}
 
 export function worldScale(width: number, height: number): number {
   return Math.min(width / 1240, height / 740);
@@ -27,7 +34,7 @@ function interpolate(a: number, b: number, fraction: number): number {
 
 export class RoadProjection {
   readonly slices: RoadSlice[] = Array.from({ length: DRAW_DISTANCE + BEHIND + 1 }, () => ({
-    idx: 0, y: 0, cx: 0, half: 0, scale: 0, split: 0,
+    idx: 0, y: 0, cx: 0, half: 0, scale: 0, split: 0, fog: 0, clipY: 0,
   }));
   horizon = 0;
   base = 0;
@@ -47,7 +54,7 @@ export class RoadProjection {
     const next = circuit.minimap[(base + 1) % circuit.length].angle;
     this.heading = angle + Math.atan2(Math.sin(next - angle), Math.cos(next - angle)) * frac;
     this.base = base - BEHIND;
-    this.horizon = height * (0.395 + localSlope * 0.046 - camera.lift * 0.048);
+    this.horizon = height * (0.388 + clamp(localSlope, -1.4, 1.4) * 0.044 - camera.lift * 0.048);
     this.footY = height * (0.884 + camera.lift * 0.045);
     this.centerX = width / 2 + camera.sway * height;
     const scale = worldScale(width, height);
@@ -75,9 +82,18 @@ export class RoadProjection {
       s.scale = scale * perspective;
       s.half = half * perspective;
       s.cx = this.centerX + (offset * 0.0118 - lateral) * s.half;
-      s.y = this.horizon + (this.footY - this.horizon - elevation * height * 0.013) * perspective;
+      s.y = this.horizon + (this.footY - this.horizon - elevation * height * 0.019) * perspective;
       s.split = segment.split * 0.54;
+      s.fog = fogFactor(Math.max(0, dist));
       previous = segment;
+    }
+
+    // 手前の丘の頂上より下に潜る奥のスライスを記録し、丘の裏側の透けを防ぐ。
+    let minHillY = height * 1.3;
+    for (let i = 0; i < this.slices.length; i++) {
+      const s = this.slices[i];
+      s.clipY = minHillY;
+      if (i >= BEHIND && s.y < minHillY) minHillY = s.y;
     }
   }
 }

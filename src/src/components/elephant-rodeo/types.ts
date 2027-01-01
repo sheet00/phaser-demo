@@ -61,6 +61,7 @@ export const ALL_ITEM_KINDS: ItemKind[] = ['turbo', 'banana', 'roar', 'coconut',
 export interface CourseBiome {
   skyTop: number;
   skyBottom: number;
+  fog: number;
   hillFar: number;
   hillNear: number;
   grassLight: number;
@@ -103,6 +104,7 @@ export const COURSE_PRESETS: CoursePreset[] = [
     biome: {
       skyTop: 0x309ed6,
       skyBottom: 0xffedc4,
+      fog: 0xfce5b8,
       hillFar: 0x86b6a6,
       hillNear: 0x528b69,
       grassLight: 0xbcd260,
@@ -131,6 +133,7 @@ export const COURSE_PRESETS: CoursePreset[] = [
     biome: {
       skyTop: 0x6d2856,
       skyBottom: 0xff9f43,
+      fog: 0xf09260,
       hillFar: 0x9e5258,
       hillNear: 0x733a44,
       grassLight: 0xc47849,
@@ -159,6 +162,7 @@ export const COURSE_PRESETS: CoursePreset[] = [
     biome: {
       skyTop: 0x0f1f3d,
       skyBottom: 0x5c85b8,
+      fog: 0x8cb2d6,
       hillFar: 0x9bb7d4,
       hillNear: 0x7a9ec2,
       grassLight: 0xe6f0fa,
@@ -509,8 +513,12 @@ export function buildCircuit(preset: CoursePreset): CircuitData {
     while (dAngle < -Math.PI) dAngle += Math.PI * 2;
 
     const curve = Math.max(-1.95, Math.min(1.95, dAngle * curveScale));
-    const hillFreq = preset.id === 'blizzard' ? 8 : 6;
-    const hill = Math.sin((i / TRACK_LENGTH) * Math.PI * hillFreq) * (preset.id === 'sunset' ? 0.55 : 0.42);
+    const u = (i / TRACK_LENGTH) * Math.PI * 2;
+    const hill = preset.id === 'sunset'
+      ? Math.sin(u * 4 + 0.4) * 0.72 + Math.sin(u * 7 - 0.7) * 0.46 + Math.cos(u * 2) * 0.26
+      : preset.id === 'blizzard'
+        ? Math.sin(u * 4 - 0.3) * 0.78 + Math.cos(u * 6 + 1.1) * 0.48 + Math.sin(u * 9) * 0.2
+        : Math.sin(u * 3) * 0.56 + Math.sin(u * 6 + 0.8) * 0.34 + Math.cos(u * 2 - 0.5) * 0.22;
 
     const pickProp = (slot: number): RoadPropKind => {
       if (preset.id === 'blizzard') return slot % 3 === 0 ? 'rock' : 'pine';

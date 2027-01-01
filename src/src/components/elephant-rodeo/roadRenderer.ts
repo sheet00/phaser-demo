@@ -2,7 +2,7 @@ import type Phaser from 'phaser';
 import { RAMP_HEIGHT } from './raceModel';
 import { lanePoint } from './projection';
 import type { RoadSlice } from './projection';
-import { quad } from './scenery';
+import { blendColor, quad } from './scenery';
 import type { RaceRenderState, TrackFeature, TrackSegment } from './types';
 
 type Graphics = Phaser.GameObjects.Graphics;
@@ -30,8 +30,13 @@ function drawFeature(g: Graphics, n: RoadSlice, f: RoadSlice, feature: TrackFeat
     g.fillStyle(water ? 0x1d9cc2 : snow ? 0x536a94 : 0x64382c);
     quad(g, fx - fw * 0.78, f.y, fx + fw * 0.78, f.y, nx + nw * 0.78, n.y + 1, nx - nw * 0.78, n.y + 1);
     const wave = Math.sin(i * 4.12 + (water ? clock * 2.5 : 0)) * nw * 0.54;
-    g.lineStyle(Math.max(1, n.scale * 2.7), water ? 0xe1ffff : snow ? 0xc5e9ff : 0xdfa664, 0.84);
+    g.lineStyle(Math.max(1, n.scale * 2.7), water ? 0xe1ffff : snow ? 0xc5e9ff : 0xdfa664, 0.84 * (1 - n.fog * 0.7));
     g.lineBetween(nx + wave - nw * 0.25, n.y, nx + wave + nw * 0.25, n.y);
+    if (water && n.scale > 0.14) {
+      const shimmer = Math.sin(clock * 6 + i * 2.7) * nw * 0.42;
+      g.fillStyle(0xffffff, 0.65 * (1 - n.fog));
+      g.fillEllipse(nx + shimmer, n.y - 1, Math.max(3, 18 * n.scale), Math.max(1.5, 4 * n.scale));
+    }
     return;
   }
   const ramp = kind === 'ramp';
@@ -155,63 +160,110 @@ function drawRail(g: Graphics, n: RoadSlice, f: RoadSlice, x: number, side: numb
 }
 
 export function drawRoad(g: Graphics, width: number, n: RoadSlice, f: RoadSlice, seg: TrackSegment, state: RaceRenderState, nearest: boolean): void {
-  const { biome } = state.circuit.preset;
+  const { biome, id } = state.circuit.preset;
+  const fog = n.fog;
+  const clear = 1 - fog;
   const alt = Math.floor(n.idx / 3) % 2 === 0;
   const bridge = seg.terrain === 'bridge';
   const ice = seg.terrain === 'ice';
   const tunnel = seg.terrain === 'tunnel';
   const snow = biome.snowing;
-  const water = state.circuit.preset.id === 'sunset' ? 0xa9463d : snow ? 0x3c81a9 : 0x30aabe;
-  g.fillStyle(bridge ? water : alt ? biome.grassLight : biome.grassDark);
+  const rawWater = id === 'sunset' ? 0xa9463d : snow ? 0x3c81a9 : 0x30aabe;
+  const groundCol = blendColor(bridge ? rawWater : alt ? biome.grassLight : biome.grassDark, biome.fog, fog);
+  g.fillStyle(groundCol);
   g.fillRect(-120, f.y - 0.3, width + 240, n.y - f.y + 1.5);
   if (bridge) {
-    g.fillStyle(0xfffdde, 0.27);
+    // 橋の下に落ちる水面影と、等間隔の橋脚で高架の立体感を作る
+    g.fillStyle(0x0d2636, 0.34 * clear);
+    strip(g, n, f, -1.24, 1.24, 0);
+    if (n.idx % 5 === 0 && n.scale > 0.08) {
+      const pierH = Math.min(260, 175 * n.scale);
+      const pierW = Math.max(4, 24 * n.scale);
+      for (const side of [-1, 1]) {
+        const px = n.cx + side * n.half * 0.96;
+        g.fillStyle(blendColor(0x522e27, biome.fog, fog)).fillRect(px - pierW / 2, n.y, pierW, pierH);
+        g.fillStyle(blendColor(0x844b38, biome.fog, fog), 0.72).fillRect(px - pierW * 0.15, n.y, pierW * 0.34, pierH);
+      }
+    }
+    g.fillStyle(0xfffdde, 0.27 * clear);
     const dx = width * (0.47 + Math.sin(n.idx * 34 + state.clock * 1.4) * 0.52);
     g.fillEllipse(dx, n.y, n.half * 0.8, 4 * n.scale);
   }
-  const road = bridge ? (alt ? 0xb97853 : 0xb16c4a)
+  const rawRoad = bridge ? (alt ? 0xb97853 : 0xb16c4a)
     : ice ? (alt ? 0x99d6ef : 0x8dcbe9) : alt ? biome.roadLight : biome.roadDark;
+  const road = blendColor(rawRoad, biome.fog, fog);
+  const curb = blendColor(alt ? biome.curbA : biome.curbB, biome.fog, fog);
+  const rutColor = blendColor(rawRoad, 0x2a1d14, ice ? 0.08 : 0.16);
   const fork = !!seg.fork || f.split > 0;
   const parts = fork ? 2 : 1;
   for (let i = 0; i < parts; i++) {
     const side = fork ? i === 0 ? -1 : 1 : 0;
     const left = side === 1 ? 0.026 : -1;
     const right = side === -1 ? -0.026 : 1;
-    g.fillStyle(0x462d2d, 0.34);
+    if (!bridge && clear > 0.12) {
+      g.fillStyle(0x1f1924, 0.18 * clear);
+      strip(g, n, f, left - 0.145, right + 0.145, side);
+    }
+    g.fillStyle(0x462d2d, 0.34 * clear);
     strip(g, n, f, left - 0.089, right + 0.089, side);
-    g.fillStyle(alt ? biome.curbA : biome.curbB);
+    g.fillStyle(curb);
     strip(g, n, f, left - 0.069, right + 0.069, side);
     g.fillStyle(road);
     strip(g, n, f, left, right, side);
-    g.fillStyle(0xffffff, 0.72);
+    // コーナーに沿った走行ライン（轍）で路面質感と速度感を高める
+    if (!bridge && clear > 0.18) {
+      const center = (left + right) * 0.5;
+      const span = (right - left) * 0.5;
+      const shift = Math.max(-0.18, Math.min(0.18, seg.curve * 0.11)) * span;
+      const rutW = 0.072 * span;
+      g.fillStyle(rutColor, (ice ? 0.18 : 0.24) * clear);
+      strip(g, n, f, center + shift - 0.34 * span - rutW, center + shift - 0.34 * span + rutW, side);
+      strip(g, n, f, center + shift + 0.34 * span - rutW, center + shift + 0.34 * span + rutW, side);
+    }
+    // 氷のオーロラ反射・夕陽の路面グレア
+    if (ice && clear > 0.15) {
+      const glint = Math.sin(n.idx * 0.35 + state.clock * 1.2) * 0.26;
+      g.fillStyle(alt ? 0xdffbff : 0x9cf7e4, 0.22 * clear);
+      strip(g, n, f, Math.max(left + 0.05, glint - 0.22), Math.min(right - 0.05, glint + 0.22), side);
+    } else if (id === 'sunset' && !tunnel && !bridge && clear > 0.2) {
+      g.fillStyle(0xffcb78, 0.11 * clear);
+      strip(g, n, f, left + 0.18, right - 0.18, side);
+    }
+    g.fillStyle(blendColor(0xffffff, biome.fog, fog * 0.7), 0.72 * (0.35 + 0.65 * clear));
     strip(g, n, f, left + 0.028, left + 0.043, side);
     strip(g, n, f, right - 0.043, right - 0.028, side);
     if (side && side === seg.fork?.side) {
-      g.fillStyle(0x00a199, 0.37);
+      g.fillStyle(0x00a199, 0.37 * clear);
       strip(g, n, f, left + 0.07, right - 0.07, side);
     }
   }
   if (bridge) {
-    g.lineStyle(Math.max(1, 2.5 * n.scale), 0x71392d, 0.74);
+    g.lineStyle(Math.max(1, 2.5 * n.scale), 0x71392d, 0.74 * clear);
     g.lineBetween(n.cx - n.half, n.y, n.cx + n.half, n.y);
   } else if (n.idx < 2) {
     for (let i = 0; i < 14; i++) {
-      g.fillStyle((i + n.idx) % 2 ? 0xfffff8 : 0x193545);
+      g.fillStyle(blendColor((i + n.idx) % 2 ? 0xfffff8 : 0x193545, biome.fog, fog));
       strip(g, n, f, i / 7 - 1, (i + 1) / 7 - 1, 0);
     }
   } else if (!fork && n.idx % 5 < 2) {
-    g.fillStyle(0xfff9e4, 0.72);
+    g.fillStyle(blendColor(0xfff9e4, biome.fog, fog * 0.7), 0.72 * (0.35 + 0.65 * clear));
     strip(g, n, f, -0.012, 0.012, 0);
   }
   if (n.scale > 0.2 && !fork && !bridge) {
     const x = Math.sin(n.idx * 132.8) * 0.9;
-    g.fillStyle(ice ? 0xfaffff : snow ? 0x639ac5 : 0x674e2a, ice ? 0.54 : 0.16);
+    g.fillStyle(ice ? 0xfaffff : snow ? 0x639ac5 : 0x674e2a, (ice ? 0.54 : 0.16) * clear);
     g.fillEllipse(n.cx + n.half * x, n.y, (ice ? 125 : 18) * n.scale, 4 * n.scale);
   }
   if (seg.feature) drawFeature(g, n, f, seg.feature, state.clock, snow);
   if (tunnel) {
     g.fillStyle(0x12253d, 0.38);
     strip(g, n, f, -1.12, 1.12, 0);
+    if (n.idx % 4 === 0 && n.scale > 0.08) {
+      for (const side of [-1, 1]) {
+        g.fillStyle(0xfff2b8, 0.18 * clear);
+        g.fillEllipse(n.cx + n.half * 0.58 * side, n.y, n.half * 0.56, Math.max(4, 22 * n.scale));
+      }
+    }
     drawTunnel(g, n, f);
     const inside = nearest;
     if (inside || state.circuit.segments[n.idx - 1]?.terrain !== 'tunnel') {

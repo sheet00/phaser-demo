@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { ITEM_CATALOG } from './types';
 import type { ItemKind, RaceRenderState } from './types';
 import { rainbowTint } from './scenery';
-import { rampSurface } from './raceModel';
+import { rampSurface, segmentAt } from './raceModel';
 import { drawTrunk } from './trunk';
 import { worldScale, type RoadProjection } from './projection';
 
@@ -34,11 +34,12 @@ export function renderPlayerElephant(
   const rot = isSpinning ? Math.sin(clock * 18) * (reducedMotion ? 0.12 : 0.46)
     : massShift + player.steer * 0.054 + driftDir * 0.13;
   const ground = road.footY + camera.shake * height - surface * scale;
+  const sunShift = -Math.sin(road.heading + 1.5) * 18;
   g.clear();
   g.save().translateCanvas(road.centerX, ground).scaleCanvas(scale, scale);
   const shadowScale = Phaser.Math.Clamp(1 - hopHeight / 245, 0.42, 1);
-  g.fillStyle(0x112836, 0.19 * shadowScale).fillEllipse(0, 0, 254 * shadowScale, 44 * shadowScale);
-  g.fillStyle(0x112836, 0.19 * shadowScale).fillEllipse(0, 0, 188 * shadowScale, 28 * shadowScale);
+  g.fillStyle(0x112836, 0.2 * shadowScale).fillEllipse(sunShift, 0, 254 * shadowScale, 44 * shadowScale);
+  g.fillStyle(0x112836, 0.2 * shadowScale).fillEllipse(sunShift * 0.5, 0, 188 * shadowScale, 28 * shadowScale);
   if (!reducedMotion && speedRatio > 0.25 && hopHeight < 1) {
     for (let i = 0; i < 7; i++) {
       const progress = (player.stride * 0.48 + i / 7) % 1;
@@ -257,6 +258,15 @@ export function renderPlayerElephant(
   g.fillStyle(0x273948).fillRoundedRect(helmetX - 29, -133, 58, 9, 4);
   g.fillStyle(0xfff7d7).fillRoundedRect(helmetX - 8, -134, 16, 10, 3);
   g.fillStyle(0x1a5365).fillRect(helmetX - 5, -132, 10, 6);
+
+  if (segmentAt(state.circuit, player.z).terrain === 'tunnel') {
+    const lamp = Math.max(0, Math.cos(((player.z % 4) / 4) * Math.PI * 2));
+    g.fillStyle(0x0c1d30, 0.23).fillEllipse(0, -24, 240, 210);
+    if (lamp > 0.08) {
+      g.fillStyle(0xfff1b8, lamp * 0.24).fillEllipse(headShiftX * 0.5, -52, 168, 72);
+      g.fillStyle(0xfff7d4, lamp * 0.26).fillEllipse(helmetX, -138, 62, 30);
+    }
+  }
 
   if (player.wetTimer > 0) {
     g.fillStyle(0x4dd6ff, 0.22).fillEllipse(0, -14, 212, 136);

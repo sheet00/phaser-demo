@@ -3,7 +3,7 @@ import { distanceOnTrack, rampSurface, segmentAt } from './raceModel';
 import { lanePoint, type RoadProjection } from './projection';
 import { drawLandmarks } from './landmarks';
 import { drawRoad } from './roadRenderer';
-import { drawScenery, quad, rainbowTint } from './scenery';
+import { blendColor, drawScenery, quad, rainbowTint } from './scenery';
 import type { BananaHazard, CoconutProjectile, RacerState, RaceRenderState, RoadPropKind } from './types';
 
 type Graphics = Phaser.GameObjects.Graphics;
@@ -39,25 +39,29 @@ export function renderRaceWorld(g: Graphics, width: number, height: number, stat
   }
   objects.sort((a, b) => a.distance - b.distance);
   let cursor = objects.length - 1;
-  const snow = circuit.preset.biome.snowing;
+  const { biome } = circuit.preset;
+  const snow = biome.snowing;
+  const sunOffset = Math.sin(road.heading + 1.5);
   for (let k = slices.length - 2; k >= 0; k--) {
     const n = slices[k];
     const f = slices[k + 1];
     const seg = circuit.segments[n.idx];
-    if (n.y > f.y) drawRoad(g, width, n, f, seg, state, k === 0);
-    if (n.y < height * 1.22) drawLandmarks(g, width, n, circuit, clock);
-    if (n.idx === 0 && n.y < height * 1.18) drawStartGate(g, n.cx, n.y, n.half, n.scale, clock);
-    if (!seg.sign && seg.chevronDir && n.y < height * 1.18) {
+    const occluded = n.y > n.clipY + 2;
+    const tallVisible = n.y <= n.clipY + 90 * n.scale;
+    if (n.y > f.y && !occluded) drawRoad(g, width, n, f, seg, state, k === 0);
+    if (tallVisible && n.y < height * 1.22) drawLandmarks(g, width, n, circuit, clock);
+    if (tallVisible && n.idx === 0 && n.y < height * 1.18) drawStartGate(g, n.cx, n.y, n.half, n.scale, clock);
+    if (!occluded && !seg.sign && seg.chevronDir && n.y < height * 1.18) {
       const side = -seg.chevronDir;
       const edge = seg.terrain === 'tunnel' ? 1.01 : 1.18;
       drawChevronSign(g, lanePoint(n, side * edge), n.y, n.scale, seg.chevronDir, snow);
     }
-    if (!seg.sign && seg.terrain !== 'bridge' && seg.terrain !== 'tunnel' && n.y < height * 1.22) {
-      if (seg.propLeft) drawRoadsideProp(g, lanePoint(n, -1.49), n.y, n.scale, seg.propLeft, snow, n.idx);
-      if (seg.propRight) drawRoadsideProp(g, lanePoint(n, 1.49), n.y, n.scale, seg.propRight, snow, n.idx);
-      if (n.idx % 8 === 0) drawBunting(g, lanePoint(n, n.idx % 16 ? -1.29 : 1.29), n.y, n.scale, clock, n.idx);
+    if (tallVisible && !seg.sign && seg.terrain !== 'bridge' && seg.terrain !== 'tunnel' && n.y < height * 1.22) {
+      if (seg.propLeft) drawRoadsideProp(g, lanePoint(n, -1.49), n.y, n.scale, seg.propLeft, snow, n.idx, n.fog, biome.fog, sunOffset);
+      if (seg.propRight) drawRoadsideProp(g, lanePoint(n, 1.49), n.y, n.scale, seg.propRight, snow, n.idx, n.fog, biome.fog, sunOffset);
+      if (!occluded && n.idx % 8 === 0) drawBunting(g, lanePoint(n, n.idx % 16 ? -1.29 : 1.29), n.y, n.scale, clock, n.idx);
     }
-    if (seg.boxes && n.y <= height * 1.05) {
+    if (!occluded && seg.boxes && n.y <= height * 1.05) {
       for (const box of seg.boxes) {
         if (box.respawnTimer <= 0) drawItemBox(g, lanePoint(n, box.x), n.y, n.scale, clock + box.id);
       }
@@ -68,17 +72,20 @@ export function renderRaceWorld(g: Graphics, width: number, height: number, stat
       if (t >= 1) continue;
       const y = n.y + (f.y - n.y) * t;
       if (y > height * 1.1) continue;
+      const clipY = n.clipY + (f.clipY - n.clipY) * t;
       const scale = n.scale + (f.scale - n.scale) * t;
+      const fog = n.fog + (f.fog - n.fog) * t;
       const lane = 'racer' in obj ? obj.racer.x : 'banana' in obj ? obj.banana.x : obj.coconut.x;
       const x = lanePoint(n, lane) * (1 - t) + lanePoint(f, lane) * t;
       if (x < -200 * scale || x > width + 200 * scale) continue;
       // プレイヤーより手前（カメラ側）にある対象は前景レイヤーに描き、追い抜きや追尾弾の前後関係を保つ。
       const target = fg && (phase === 'countdown' || phase === 'racing') && obj.distance < playerDist - 0.15 ? fg : g;
-      if ('banana' in obj) drawBananaHazard(target, x, y, scale, obj.banana);
-      if ('coconut' in obj) drawCoconutProjectile(target, x, y, scale, obj.coconut, clock);
-      if ('racer' in obj) {
+      if ('banana' in obj && y <= clipY + 6) drawBananaHazard(target, x, y, scale, obj.banana);
+      if ('coconut' in obj && y <= clipY + 24 * scale) drawCoconutProjectile(target, x, y, scale, obj.coconut, clock);
+      if ('racer' in obj && y <= clipY + 85 * scale) {
         const locked = state.coconuts.some(c => c.ownerId === player.id && c.targetId === obj.racer.id);
-        drawRivalElephant(target, x, y, scale, obj.racer, clock, locked, rampSurface(circuit, obj.racer));
+        const inTunnel = segmentAt(circuit, obj.racer.z).terrain === 'tunnel';
+        drawRivalElephant(target, x, y, scale, obj.racer, clock, locked, rampSurface(circuit, obj.racer), fog, biome.fog, inTunnel, sunOffset);
       }
     }
   }
@@ -261,50 +268,51 @@ function drawChevronSign(
 }
 
 function drawRoadsideProp(g: Graphics, x: number, y: number, scale: number,
-  kind: RoadPropKind, snow: boolean, index: number): void {
+  kind: RoadPropKind, snow: boolean, index: number, fog: number, fogColor: number, sunOffset: number): void {
   if (scale < 0.052) return;
   const s = scale * (2.11 + (index % 7) * 0.087);
+  const tint = (color: number) => blendColor(color, fogColor, fog * 0.78);
   g.save().translateCanvas(x, y).scaleCanvas(s, s);
-  g.fillStyle(0x142b35, 0.18).fillEllipse(-18, 2, 88, 13, 12);
+  g.fillStyle(0x142b35, 0.2 * (1 - fog * 0.8)).fillEllipse(-14 - sunOffset * 12, 2, 88, 13, 12);
   if (kind === 'acacia') {
-    g.fillStyle(0x5c4231);
+    g.fillStyle(tint(0x5c4231));
     quad(g, -8, 0, -7, -55, 0, -55, 6, 0);
-    g.lineStyle(5.5, 0x5c4231).beginPath().moveTo(-26, -57).lineTo(-3, -34).lineTo(29, -62).strokePath();
-    g.lineStyle(2.7, 0xa47343).lineBetween(2, -3, -2, -31);
-    g.fillStyle(0x215348).fillEllipse(-2, -63, 112, 28, 14);
-    g.fillStyle(0x437956).fillEllipse(-7, -72, 96, 26, 14);
-    g.fillStyle(0x729c49).fillEllipse(20, -72, 61, 24, 12);
-    g.fillStyle(0x96b746).fillEllipse(3, -82, 68, 15, 12);
-    g.fillStyle(0xffe378, 0.36).fillEllipse(15, -85, 40, 8, 10);
-    g.fillStyle(0x356846).fillEllipse(-39, -54, 54, 19, 12);
+    g.lineStyle(5.5, tint(0x5c4231)).beginPath().moveTo(-26, -57).lineTo(-3, -34).lineTo(29, -62).strokePath();
+    g.lineStyle(2.7, tint(0xa47343)).lineBetween(2, -3, -2, -31);
+    g.fillStyle(tint(0x215348)).fillEllipse(-2, -63, 112, 28, 14);
+    g.fillStyle(tint(0x437956)).fillEllipse(-7, -72, 96, 26, 14);
+    g.fillStyle(tint(0x729c49)).fillEllipse(20, -72, 61, 24, 12);
+    g.fillStyle(tint(0x96b746)).fillEllipse(3, -82, 68, 15, 12);
+    g.fillStyle(0xffe378, 0.36 * (1 - fog)).fillEllipse(15, -85, 40, 8, 10);
+    g.fillStyle(tint(0x356846)).fillEllipse(-39, -54, 54, 19, 12);
   } else if (kind === 'cactus') {
-    g.fillStyle(0x23594c).fillRoundedRect(-9, -66, 18, 66, 8);
-    g.fillStyle(0x418362).fillRoundedRect(-5, -66, 13, 65, 6);
+    g.fillStyle(tint(0x23594c)).fillRoundedRect(-9, -66, 18, 66, 8);
+    g.fillStyle(tint(0x418362)).fillRoundedRect(-5, -66, 13, 65, 6);
     for (const side of [-1, 1]) {
-      const y = side === -1 ? -46 : -35;
-      g.lineStyle(11, 0x2c7055).beginPath().moveTo(0, y + 15).lineTo(side * 21, y + 12).lineTo(side * 21, y - 9).strokePath();
-      g.fillStyle(0x478b65).fillCircle(side * 21, y - 9, 5.5);
+      const cy = side === -1 ? -46 : -35;
+      g.lineStyle(11, tint(0x2c7055)).beginPath().moveTo(0, cy + 15).lineTo(side * 21, cy + 12).lineTo(side * 21, cy - 9).strokePath();
+      g.fillStyle(tint(0x478b65)).fillCircle(side * 21, cy - 9, 5.5);
     }
-    g.fillStyle(0xf66845).fillEllipse(0, -66, 16, 8);
-    g.fillStyle(0xffbf45).fillCircle(0, -70, 4);
-    g.lineStyle(1.5, 0xcfd766).lineBetween(4, -53, 4, -8);
+    g.fillStyle(tint(0xf66845)).fillEllipse(0, -66, 16, 8);
+    g.fillStyle(tint(0xffbf45)).fillCircle(0, -70, 4);
+    g.lineStyle(1.5, tint(0xcfd766)).lineBetween(4, -53, 4, -8);
   } else if (kind === 'pine') {
-    g.fillStyle(0x443943).fillRect(-6, -24, 12, 24);
+    g.fillStyle(tint(0x443943)).fillRect(-6, -24, 12, 24);
     for (let i = 0; i < 3; i++) {
       const bottom = -14 - 22 * i;
       const radius = 40 - 8 * i;
-      g.fillStyle(0x214858).fillTriangle(-radius, bottom, 0, bottom - 49, radius, bottom);
-      g.fillStyle(0x9dc7e2).fillTriangle(-radius + 2, bottom - 6, 0, bottom - 53, radius - 2, bottom - 6);
-      g.fillStyle(0xf2fbff).fillTriangle(-radius * 0.3, bottom - 6, 0, bottom - 53, radius - 2, bottom - 6);
+      g.fillStyle(tint(0x214858)).fillTriangle(-radius, bottom, 0, bottom - 49, radius, bottom);
+      g.fillStyle(tint(0x9dc7e2)).fillTriangle(-radius + 2, bottom - 6, 0, bottom - 53, radius - 2, bottom - 6);
+      g.fillStyle(tint(0xf2fbff)).fillTriangle(-radius * 0.3, bottom - 6, 0, bottom - 53, radius - 2, bottom - 6);
     }
   } else {
-    g.fillStyle(snow ? 0x51738c : 0x884a3b);
+    g.fillStyle(tint(snow ? 0x51738c : 0x884a3b));
     quad(g, -31, 0, -22, -25, 8, -39, 28, 0);
-    g.fillStyle(snow ? 0xa6c7dc : 0xd3804a);
+    g.fillStyle(tint(snow ? 0xa6c7dc : 0xd3804a));
     quad(g, -5, -2, 8, -39, 24, -27, 32, -2);
-    g.fillStyle(snow ? 0xebf8ff : 0xf0a467);
+    g.fillStyle(tint(snow ? 0xebf8ff : 0xf0a467));
     quad(g, -23, -24, 8, -39, 23, -27, 3, -18);
-    g.fillStyle(snow ? 0x709dbf : 0x99472d).fillEllipse(-29, -4, 24, 13, 10);
+    g.fillStyle(tint(snow ? 0x709dbf : 0x99472d)).fillEllipse(-29, -4, 24, 13, 10);
   }
   g.restore();
 }
@@ -401,7 +409,8 @@ function drawCoconutProjectile(
 }
 
 function drawRivalElephant(g: Graphics, x: number, y: number, scale: number,
-  r: RacerState, clock: number, locked: boolean, surface: number): void {
+  r: RacerState, clock: number, locked: boolean, surface: number,
+  fog: number, fogColor: number, inTunnel: boolean, sunOffset: number): void {
   const mammoth = r.weight > 1.2;
   const s = scale * (mammoth ? 1.87 : 1.73);
   const flying = r.altitude > 0;
@@ -410,9 +419,15 @@ function drawRivalElephant(g: Graphics, x: number, y: number, scale: number,
   const tilt = r.steer * 11 + r.driftDir * 7 + (r.spinTimer ? Math.sin(clock * 26) * 22 : 0);
   const skirt = 36 + (r.gliding ? 18 : 0) + Math.sin(clock * 9 + r.z * 0.06) * 2;
   const power = r.chargeTimer || r.rainbowTimer || r.boostTimer;
-  const color = r.rainbowTimer ? rainbowTint(clock)
+  const haze = inTunnel ? 0 : fog * 0.68;
+  const tone = (c: number) => blendColor(c, fogColor, haze);
+  const rawColor = r.rainbowTimer ? rainbowTint(clock)
     : r.chargeTimer ? 0xffc443 : r.saddleColor;
-  g.fillStyle(0x132233, flying ? 0.15 : 0.26).fillEllipse(x, y - surface * scale, 99 * s, 17 * s, 14);
+  const color = tone(rawColor);
+  const bodyColor = tone(r.bodyColor);
+  const darkColor = tone(r.darkColor);
+  g.fillStyle(0x132233, (flying ? 0.15 : 0.28) * (1 - fog * 0.7))
+    .fillEllipse(x - sunOffset * 10 * s, y - surface * scale, 99 * s, 17 * s, 14);
   g.save().translateCanvas(x, y - Math.max(r.altitude, surface) * scale).scaleCanvas(s, s);
   if (power || r.driftCharge > 1) {
     const spark = power ? 0xffd148 : r.driftCharge > 2 ? 0xff892c : 0x74fcff;
@@ -436,26 +451,31 @@ function drawRivalElephant(g: Graphics, x: number, y: number, scale: number,
   for (const side of [-1, 1]) {
     const footX = side * 22 - tilt * 0.27;
     const top = ey + 4 - (flying ? 10 : Math.max(0, steps * side * 8));
-    g.fillStyle(r.darkColor).fillRoundedRect(footX - 11, top, 22, 39, 7);
-    g.fillStyle(r.bodyColor).fillRoundedRect(footX - 8, top + 2, 16, 32, 5);
+    g.fillStyle(darkColor).fillRoundedRect(footX - 11, top, 22, 39, 7);
+    g.fillStyle(bodyColor).fillRoundedRect(footX - 8, top + 2, 16, 32, 5);
     g.fillStyle(0xf8d5c2, 0.5).fillEllipse(footX, top + 33, 15, 5, 8);
-    g.fillStyle(r.darkColor).fillEllipse(skirt * side + tilt, ey - 27, r.gliding ? 60 : 37, 44, 12);
-    g.fillStyle(r.bodyColor).fillEllipse((skirt - 1) * side + tilt, ey - 29, r.gliding ? 54 : 31, 37, 12);
-    if (mammoth) g.fillStyle(0xffe6bc).fillTriangle(tilt + side * 44, ey - 39, tilt + side * 51, ey - 26, tilt + side * 62, ey - 59);
+    g.fillStyle(darkColor).fillEllipse(skirt * side + tilt, ey - 27, r.gliding ? 60 : 37, 44, 12);
+    g.fillStyle(bodyColor).fillEllipse((skirt - 1) * side + tilt, ey - 29, r.gliding ? 54 : 31, 37, 12);
+    if (mammoth) g.fillStyle(tone(0xffe6bc)).fillTriangle(tilt + side * 44, ey - 39, tilt + side * 51, ey - 26, tilt + side * 62, ey - 59);
   }
-  g.fillStyle(r.darkColor).fillCircle(tilt, ey - 26, 29);
-  g.fillStyle(r.bodyColor).fillCircle(tilt, ey - 28, 26);
-  g.fillStyle(r.darkColor).fillEllipse(0, ey, 91, 63, 18);
-  g.fillStyle(r.bodyColor).fillEllipse(0, ey - 3, 84, 59, 18);
-  g.fillStyle(0xffedd4, 0.26).fillEllipse(-7, ey - 14, 58, 20, 12);
-  g.lineStyle(3, r.darkColor).lineBetween(0, ey + 7, steps * 8 - tilt, ey + 33);
-  g.fillStyle(r.darkColor).fillCircle(steps * 8 - tilt, ey + 33, 3.5);
-  g.fillStyle(0xffcb60).fillRoundedRect(-26, ey - 29, 52, 23, 5);
+  g.fillStyle(darkColor).fillCircle(tilt, ey - 26, 29);
+  g.fillStyle(bodyColor).fillCircle(tilt, ey - 28, 26);
+  g.fillStyle(darkColor).fillEllipse(0, ey, 91, 63, 18);
+  g.fillStyle(bodyColor).fillEllipse(0, ey - 3, 84, 59, 18);
+  g.fillStyle(0xffedd4, 0.26 * (1 - haze)).fillEllipse(-7, ey - 14, 58, 20, 12);
+  g.lineStyle(3, darkColor).lineBetween(0, ey + 7, steps * 8 - tilt, ey + 33);
+  g.fillStyle(darkColor).fillCircle(steps * 8 - tilt, ey + 33, 3.5);
+  g.fillStyle(tone(0xffcb60)).fillRoundedRect(-26, ey - 29, 52, 23, 5);
   g.fillStyle(color).fillRoundedRect(-24, ey - 29, 48, 19, 5);
-  g.fillStyle(0x1a3048).fillRoundedRect(-12 + tilt * 0.62, ey - 53, 24, 30, 7);
+  g.fillStyle(tone(0x1a3048)).fillRoundedRect(-12 + tilt * 0.62, ey - 53, 24, 30, 7);
   g.fillStyle(color).fillRoundedRect(-10 + tilt * 0.62, ey - 52, 20, 24, 5);
-  g.fillStyle(0xfff8d6).fillEllipse(tilt * 0.62, ey - 58, 25, 20, 12);
+  g.fillStyle(tone(0xfff8d6)).fillEllipse(tilt * 0.62, ey - 58, 25, 20, 12);
   g.fillStyle(color).fillRoundedRect(tilt * 0.62 - 16, ey - 61, 32, 5, 2);
+  if (inTunnel) {
+    const lamp = Math.max(0, Math.cos(((r.z % 4) / 4) * Math.PI * 2));
+    g.fillStyle(0x0c1c30, 0.24).fillEllipse(0, ey - 14, 118, 92, 16);
+    if (lamp > 0.1) g.fillStyle(0xfff1b8, lamp * 0.24).fillEllipse(tilt * 0.4, ey - 42, 68, 34, 12);
+  }
   if (r.spinTimer) {
     g.fillStyle(0xffdb47);
     for (let i = 0; i < 3; i++) {

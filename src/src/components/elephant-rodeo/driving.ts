@@ -196,7 +196,7 @@ function speedLimit(race: Race, r: RacerState, segment: TrackSegment): number {
     if (r.driftDir) top *= 0.963;
   }
   if (r.wetTimer) top *= 0.81;
-  return top * (1 - segment.hill * 0.041);
+  return top * (1 - clamp(segment.hill, -1.4, 1.4) * 0.028);
 }
 
 function updateSpeed(race: Race, r: RacerState, input: DrivingInput, seg: TrackSegment): void {
