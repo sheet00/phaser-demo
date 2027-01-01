@@ -3,6 +3,7 @@ import { ALL_CARDS, CARDS, KINGDOM } from "../src/components/dominion/cards.ts";
 import type { CardId } from "../src/components/dominion/cards.ts";
 import { INTRIGUE_KINGDOM } from "../src/components/dominion/expansions/intrigueCards.ts";
 import { SEASIDE_KINGDOM } from "../src/components/dominion/expansions/seasideCards.ts";
+import { ALCHEMY_KINGDOM } from "../src/components/dominion/expansions/alchemyCards.ts";
 import { createGame, reduceGame } from "../src/components/dominion/engine.ts";
 import type {
   Command,

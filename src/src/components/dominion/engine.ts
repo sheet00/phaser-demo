@@ -343,11 +343,6 @@ export function nextPlayer(state: GameState, who: PlayerId): PlayerId {
   return ((who + 1) % n) as PlayerId;
 }
 
-function opponent(who: PlayerId, state?: GameState): PlayerId {
-  if (state) return nextPlayer(state, who);
-  return who === 0 ? 1 : 0;
-}
-
 function moveCard(state: GameState, who: PlayerId, from: 'hand' | 'discard' | 'aside' | 'played' | 'trash', uid: number, to: 'deck' | 'discard' | 'hand' | 'played' | 'trash' | 'island') {
   const player = state.players[who];
   const origin = from === 'trash' ? state.trash : player[from];

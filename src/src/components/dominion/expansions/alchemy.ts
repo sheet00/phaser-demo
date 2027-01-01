@@ -1,6 +1,6 @@
 import { CARDS, hasType } from '../cards.ts';
 import type { CardId } from '../cards.ts';
-import type { Card, Command, GameState, PlayerId } from '../engine.ts';
+import type { Card, Command, GameState } from '../engine.ts';
 import { otherPlayers } from '../engine.ts';
 import type { ExpansionAPI, ExpansionPending, ExpansionTask } from './types.ts';
 import { ALCHEMY_KINGDOM } from './alchemyCards.ts';
@@ -299,7 +299,7 @@ export function alchemyChoice(
   }
 
   if (step === 'scryingPoolOpponent' && value) {
-    const target = pending.target ?? other(who);
+    const target = pending.target ?? otherPlayers(state, who)[0];
     const targetPlayer = state.players[target];
     const uid = pending.uid!;
     const cardIndex = targetPlayer.aside.findIndex((c) => c.uid === uid);

@@ -154,7 +154,7 @@ function Result({ state, seat, restart, online }: { state: GameState; seat: impo
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { titleRef.current?.focus(); }, []);
   const winnerTitle =
-    state.winner === 'tie'
+    state.winner === 'tie' || state.winner === null
       ? '引き分け'
       : state.winner === seat
         ? 'あなたの勝利'
