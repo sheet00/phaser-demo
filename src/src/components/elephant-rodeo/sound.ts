@@ -1,8 +1,8 @@
 /**
- * Web Audio API を用いた外部素材不要のプロシージャル音響エンジン。
- * トライバルドラムの動的リズム・象の咆哮・ジャスト成功音・風切り音などを合成する。
+ * Elephant Grand Prix 用の Web Audio API プロシージャル音響エンジン（外部素材不要）。
+ * カウントダウン・ホップ・ドリフト段階音・ターボ・ルーレット・アイテムSE・動的レースBGMを合成する。
  */
-export class RodeoSoundEngine {
+export class RaceSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -17,7 +17,7 @@ export class RodeoSoundEngine {
   public toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.42, this.ctx.currentTime, 0.03);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.38, this.ctx.currentTime, 0.03);
     }
     return this.muted;
   }
@@ -25,11 +25,13 @@ export class RodeoSoundEngine {
   public unlock(): void {
     if (typeof window === 'undefined') return;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.42;
+      this.masterGain.gain.value = this.muted ? 0 : 0.38;
       this.masterGain.connect(this.ctx.destination);
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
     }
@@ -49,156 +51,189 @@ export class RodeoSoundEngine {
   }
 
   /**
-   * プレイ中に毎フレーム呼び出し、スピードと盛り上がりに応じたトライバルパーカッションを刻む。
+   * 走行中の動的レースBGM（スピード・ファイナルラップ・無敵スター状態に応じて変化）。
    */
-  public updateRhythm(dt: number, intensity: number, fever: boolean): void {
+  public updateRaceBgm(dt: number, speedRatio: number, finalLap: boolean, rainbow: boolean): void {
     if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
 
-    const bpm = (fever ? 156 : 114) + Math.min(34, intensity * 18);
-    const stepDuration = 60 / bpm / 2; // 8分音符刻み
+    const bpm = (rainbow ? 172 : finalLap ? 148 : 126) + speedRatio * 14;
+    const stepDur = 60 / bpm / 2;
     this.beatAccum += dt;
+    if (this.beatAccum < stepDur) return;
+    this.beatAccum -= stepDur;
 
-    if (this.beatAccum >= stepDuration) {
-      this.beatAccum -= stepDuration;
-      const step = this.beatStep % 8;
-      this.beatStep += 1;
+    const step = this.beatStep % 16;
+    this.beatStep += 1;
 
-      // ドスンと響くベース太鼓（象の足音感）
-      if (step === 0 || step === 4) {
-        this.playDrum(68, 36, 0.14, 0.34);
-      } else if (step === 6 && intensity > 0.35) {
-        this.playDrum(82, 42, 0.1, 0.22);
-      }
+    // ベース太鼓（象の疾走ビート）
+    if (step % 4 === 0) {
+      this.playDrum(72, 34, 0.13, 0.28);
+    } else if (step % 4 === 2) {
+      this.playShaker(0.045);
+    }
 
-      // ジャンベ風の中音パーカッション
-      if (step === 2 || step === 5 || (fever && step === 7)) {
-        const pitch = step === 2 ? 190 : 235;
-        this.playDrum(pitch, pitch * 0.55, 0.08, 0.16);
-      }
+    // ジャンベ風リズム
+    if (step === 2 || step === 6 || step === 10 || step === 14) {
+      this.playDrum(210, 120, 0.06, 0.12);
+    }
 
-      // シェイカー（スピードが上がるほど鳴る）
-      if (intensity > 0.2 || fever) {
-        this.playShaker(step % 2 === 0 ? 0.06 : 0.035);
-      }
-
-      // フィーバー中は明るいマリンバ風アルペジオを重ねる
-      if (fever) {
-        const notes = [392, 440, 523.25, 587.33, 659.25, 587.33, 523.25, 440];
-        this.playTone(notes[step], 'triangle', 0.09, 0.11);
+    // メロディ／ベースライン
+    if (rainbow) {
+      // マリカー無敵スター風の陽気なハイテンポアルペジオ！
+      const starNotes = [523.25, 659.25, 783.99, 1046.5, 587.33, 739.99, 880, 1174.66];
+      this.playTone(starNotes[step % starNotes.length], 'triangle', 0.08, 0.15);
+    } else {
+      const bass = [130.81, 130.81, 164.81, 196.0, 146.83, 146.83, 196.0, 220.0];
+      if (step % 2 === 0) {
+        this.playTone(bass[(step / 2) % bass.length], 'triangle', 0.11, 0.1);
       }
     }
   }
 
-  public playTrumpet(deep = false): void {
+  public playCountdownBeep(isGo: boolean): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    if (isGo) {
+      this.playTone(880, 'triangle', 0.36, 0.28);
+      this.playTone(1318.5, 'sine', 0.36, 0.2);
+    } else {
+      this.playTone(440, 'triangle', 0.16, 0.24);
+    }
+  }
+
+  public playHop(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
-    const lfo = this.ctx.createOscillator();
-    const lfoGain = this.ctx.createGain();
-    const filter = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.09);
+    gain.gain.setValueAtTime(0.2, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
 
+  public playDriftTierUp(tier: 1 | 2 | 3): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const freq = tier === 3 ? 987.77 : tier === 2 ? 783.99 : 587.33;
+    this.playTone(freq, 'triangle', 0.12, 0.2);
+  }
+
+  public playBoost(strong = false): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
     osc.type = 'sawtooth';
-    const base = deep ? 195 : 270;
-    osc.frequency.setValueAtTime(base * 0.72, now);
-    osc.frequency.exponentialRampToValueAtTime(base * 1.65, now + 0.14);
-    osc.frequency.exponentialRampToValueAtTime(base * 1.35, now + 0.42);
-    osc.frequency.exponentialRampToValueAtTime(base * 0.85, now + 0.62);
+    osc.frequency.setValueAtTime(strong ? 260 : 220, now);
+    osc.frequency.exponentialRampToValueAtTime(strong ? 880 : 620, now + 0.28);
 
-    lfo.frequency.value = 18;
-    lfoGain.gain.value = 14;
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1800;
 
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(950, now);
-    filter.Q.value = 2.4;
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.32, now + 0.06);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
 
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(this.masterGain);
-
     osc.start(now);
-    lfo.start(now);
-    osc.stop(now + 0.68);
-    lfo.stop(now + 0.68);
+    osc.stop(now + 0.36);
   }
 
-  public playTelegraphPing(): void {
+  public playRouletteTick(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
-    this.playTone(620, 'sine', 0.08, 0.16);
-    setTimeout(() => this.playTone(880, 'sine', 0.09, 0.18), 75);
+    this.playTone(660 + Math.random() * 220, 'square', 0.04, 0.09);
   }
 
-  public playParrySuccess(combo: number): void {
+  public playItemLock(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
-    const boost = Math.min(combo, 10) * 28;
-    this.playDrum(110, 40, 0.16, 0.45);
-    this.playTone(523.25 + boost, 'triangle', 0.18, 0.24);
-    setTimeout(() => this.playTone(659.25 + boost, 'triangle', 0.18, 0.24), 45);
-    setTimeout(() => this.playTone(783.99 + boost, 'sine', 0.26, 0.28), 90);
+    this.playTone(783.99, 'triangle', 0.12, 0.24);
+    setTimeout(() => this.playTone(1046.5, 'triangle', 0.22, 0.28), 65);
   }
 
-  public playBananaCollect(): void {
+  public playBoxBreak(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
-    this.playTone(740, 'sine', 0.09, 0.2);
-    setTimeout(() => this.playTone(1046.5, 'sine', 0.14, 0.22), 55);
+    this.playTone(987.77, 'sine', 0.08, 0.22);
+    setTimeout(() => this.playTone(1318.5, 'sine', 0.1, 0.22), 35);
+    this.playShaker(0.14);
   }
 
-  public playFeverStart(): void {
+  public playLand(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
-    const chord = [523.25, 659.25, 783.99, 1046.5];
-    chord.forEach((freq, idx) => {
-      setTimeout(() => this.playTone(freq, 'triangle', 0.28, 0.22), idx * 55);
-    });
+    this.playDrum(92, 34, 0.12, 0.26);
   }
 
-  public playImpact(): void {
+  public playRankUp(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
-    this.playDrum(95, 28, 0.22, 0.48);
+    this.playTone(659.25, 'triangle', 0.08, 0.16);
+    setTimeout(() => this.playTone(880, 'triangle', 0.12, 0.18), 55);
   }
 
-  public playThunder(): void {
-    if (this.muted || !this.ctx || !this.masterGain || !this.noiseBuffer) return;
+  public playElephantRoar(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-
+    const osc = this.ctx.createOscillator();
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(260, now);
-    filter.frequency.exponentialRampToValueAtTime(55, now + 0.9);
-
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.45, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
 
-    src.connect(filter);
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(200, now);
+    osc.frequency.exponentialRampToValueAtTime(490, now + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.42);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.6);
+
+    filter.type = 'bandpass';
+    filter.frequency.value = 1000;
+    filter.Q.value = 2.2;
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+
+    osc.connect(filter);
     filter.connect(gain);
     gain.connect(this.masterGain);
-    src.start(now);
-    src.stop(now + 1.0);
+    osc.start(now);
+    osc.stop(now + 0.65);
   }
 
-  public playFallOff(): void {
+  public playSpinHit(): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(480, now);
-    osc.frequency.exponentialRampToValueAtTime(110, now + 0.42);
-    gain.gain.setValueAtTime(0.3, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.28);
+    gain.gain.setValueAtTime(0.28, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     osc.connect(gain);
     gain.connect(this.masterGain);
     osc.start(now);
-    osc.stop(now + 0.46);
-    setTimeout(() => this.playDrum(85, 30, 0.22, 0.45), 240);
+    osc.stop(now + 0.32);
+  }
+
+  public playLapFanfare(isFinal: boolean): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const notes = isFinal ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25, 783.99];
+    notes.forEach((f, idx) => {
+      setTimeout(() => this.playTone(f, 'triangle', 0.16, 0.22), idx * 75);
+    });
+  }
+
+  public playGoalFanfare(won: boolean): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const notes = won
+      ? [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5]
+      : [440, 493.88, 523.25, 659.25];
+    notes.forEach((f, idx) => {
+      setTimeout(() => this.playTone(f, 'triangle', 0.24, 0.24), idx * 95);
+    });
   }
 
   private playDrum(startFreq: number, endFreq: number, duration: number, volume: number): void {
@@ -206,14 +241,11 @@ export class RodeoSoundEngine {
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-
     osc.type = 'sine';
     osc.frequency.setValueAtTime(startFreq, now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
-
     gain.gain.setValueAtTime(volume, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
     osc.connect(gain);
     gain.connect(this.masterGain);
     osc.start(now);
@@ -225,20 +257,17 @@ export class RodeoSoundEngine {
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
-
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'highpass';
-    filter.frequency.value = 5200;
-
+    filter.frequency.value = 5400;
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.masterGain);
     src.start(now);
-    src.stop(now + 0.05);
+    src.stop(now + 0.045);
   }
 
   private playTone(freq: number, type: OscillatorType, duration: number, volume: number): void {
